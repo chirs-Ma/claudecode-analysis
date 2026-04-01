@@ -1,0 +1,826 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Claude Code — 架构深度解析</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700&family=Outfit:wght@300;400;500;600;700;800;900&family=Source+Sans+3:wght@300;400;500;600&display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{margin:0;padding:0;box-sizing:border-box}
+:root{
+  --bg-deep:#070a0e;--bg-surface:#0c1118;--bg-card:#0c1118;--bg-card-hover:#141e2a;
+  --bg-elevated:#111924;--border:#1a2535;--border-glow:#243447;
+  --text-primary:#e8f0f8;--text-secondary:#c8d6e5;--text-muted:#5a6f80;
+  --cyan:#22d3ee;--cyan-dim:rgba(34,211,238,.1);--cyan-glow:rgba(34,211,238,.25);
+  --violet:#a78bfa;--violet-dim:rgba(167,139,250,.1);--violet-glow:rgba(167,139,250,.15);
+  --amber:#fbbf24;--amber-dim:rgba(251,191,36,.1);--amber-glow:rgba(251,191,36,.15);
+  --emerald:#34d399;--emerald-dim:rgba(52,211,153,.1);--emerald-glow:rgba(52,211,153,.15);
+  --rose:#e11d48;--rose-dim:rgba(225,29,72,.08);
+  --code-bg:#0d1117;--sidebar-w:280px;
+  --mono:'JetBrains Mono',monospace;--display:'Outfit',sans-serif;--body:'Source Sans 3',sans-serif;
+}
+html{scroll-behavior:smooth;scrollbar-width:thin;scrollbar-color:var(--border) var(--bg-deep)}
+body{background:var(--bg-deep);color:var(--text-primary);font-family:var(--body);line-height:1.7;font-size:15px;overflow-x:hidden}
+::-webkit-scrollbar{width:6px}
+::-webkit-scrollbar-track{background:var(--bg-deep)}
+::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}
+
+/* Scanline overlay */
+body::after{content:'';position:fixed;inset:0;pointer-events:none;z-index:9999;
+  background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,0,0,.12) 2px,rgba(0,0,0,.12) 4px)}
+
+/* ===== LAYOUT ===== */
+.page-wrapper{display:flex;min-height:100vh}
+.sidebar{position:fixed;left:0;top:0;bottom:0;width:var(--sidebar-w);background:var(--bg-surface);border-right:1px solid var(--border);
+  overflow-y:auto;z-index:100;transition:transform .3s ease}
+.main-content{margin-left:var(--sidebar-w);flex:1;min-width:0;padding:40px 60px 100px;max-width:1100px}
+
+/* ===== SIDEBAR ===== */
+.sidebar-header{padding:28px 24px 20px;border-bottom:1px solid var(--border)}
+.sidebar-header h2{font-family:var(--display);font-size:13px;font-weight:700;letter-spacing:2.5px;text-transform:uppercase;color:var(--cyan);margin-bottom:4px}
+.sidebar-header .subtitle{font-size:12px;color:var(--text-muted);font-family:var(--mono)}
+.nav-section{padding:16px 0}
+.nav-section-title{font-family:var(--mono);font-size:10px;font-weight:600;letter-spacing:2px;text-transform:uppercase;color:var(--text-muted);padding:0 24px;margin-bottom:6px}
+.nav-link{display:flex;align-items:center;gap:10px;padding:8px 24px;font-size:13px;color:var(--text-secondary);text-decoration:none;
+  border-left:2px solid transparent;transition:all .2s}
+.nav-link:hover{color:var(--text-primary);background:rgba(255,255,255,.02);border-left-color:var(--border)}
+.nav-link.active{color:var(--cyan);border-left-color:var(--cyan);background:var(--cyan-dim)}
+.nav-link .dot{width:6px;height:6px;border-radius:50%;flex-shrink:0}
+.nav-link .dot.cyan{background:var(--cyan)}.nav-link .dot.violet{background:var(--violet)}.nav-link .dot.amber{background:var(--amber)}.nav-link .dot.emerald{background:var(--emerald)}
+
+/* ===== HERO ===== */
+.hero{padding:60px 0 50px;position:relative}
+.hero-badge{display:inline-flex;align-items:center;gap:8px;padding:6px 16px;border:1px solid var(--border);border-radius:100px;
+  font-family:var(--mono);font-size:11px;color:var(--text-muted);margin-bottom:24px;background:var(--bg-card)}
+.hero-badge .pulse{width:8px;height:8px;border-radius:50%;background:var(--emerald);animation:pulse 2s ease infinite}
+@keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.5;transform:scale(.8)}}
+.hero h1{font-family:var(--display);font-size:52px;font-weight:900;line-height:1.1;margin-bottom:16px;
+  background:linear-gradient(135deg,#fff 0%,var(--cyan) 50%,var(--violet) 100%);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text}
+.hero .lead{font-size:18px;color:var(--text-secondary);max-width:640px;line-height:1.8}
+
+/* ===== SECTIONS ===== */
+.section{margin-top:70px;scroll-margin-top:40px}
+.section-number{font-family:var(--mono);font-size:12px;color:var(--text-muted);letter-spacing:1px;margin-bottom:8px}
+.section h2{font-family:var(--display);font-size:36px;font-weight:800;margin-bottom:10px;line-height:1.2}
+.section h2 .accent{background:linear-gradient(90deg,var(--cyan),var(--violet));-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text}
+.section h2 .amber-text{background:linear-gradient(90deg,var(--amber),var(--rose));-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text}
+.section h2 .emerald-text{background:linear-gradient(90deg,var(--emerald),var(--cyan));-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text}
+.section-desc{color:var(--text-secondary);font-size:16px;margin-bottom:36px;max-width:700px}
+
+h3{font-family:var(--display);font-size:22px;font-weight:700;margin:32px 0 16px;position:relative;padding-left:16px}
+h3::before{content:'';position:absolute;left:0;top:4px;bottom:4px;width:3px;border-radius:2px;background:var(--cyan)}
+h3.violet-h::before{background:var(--violet)}.h3-amber::before{background:var(--amber)}.h3-emerald::before{background:var(--emerald)}
+h4{font-family:var(--display);font-size:17px;font-weight:600;margin:24px 0 10px;color:var(--text-primary)}
+p{margin-bottom:14px;color:var(--text-secondary)}
+
+/* ===== CARDS ===== */
+.card{background:var(--bg-card);border:1px solid var(--border);border-radius:12px;padding:24px;margin-bottom:20px;transition:all .25s}
+.card:hover{background:var(--bg-card-hover);border-color:var(--border-glow)}
+.card-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin:20px 0}
+.card .card-icon{font-size:20px;margin-bottom:10px}
+.card h4{margin:0 0 6px;font-size:16px}
+.card p{margin:0;font-size:14px;color:var(--text-secondary)}
+
+/* ===== CODE ===== */
+code{font-family:var(--mono);font-size:13px}
+:not(pre)>code{background:var(--code-bg);padding:2px 7px;border-radius:4px;color:var(--cyan);border:1px solid rgba(0,229,255,.1)}
+pre{background:var(--code-bg);border:1px solid var(--border);border-radius:10px;padding:20px 24px;overflow-x:auto;margin:16px 0;font-size:13px;line-height:1.7;position:relative}
+pre code{color:var(--text-secondary)}
+pre .kw{color:var(--violet)}.pre .str{color:var(--emerald)}.pre .cm{color:var(--text-muted)}.pre .fn{color:var(--cyan)}.pre .num{color:var(--amber)}.pre .type{color:var(--rose)}
+.tree-line{color:var(--text-muted)}.tree-dir{color:var(--violet)}.tree-file{color:var(--text-secondary)}.tree-accent{color:var(--cyan)}
+
+/* ===== BADGES ===== */
+.badge{display:inline-flex;align-items:center;padding:3px 10px;border-radius:100px;font-size:11px;font-weight:600;font-family:var(--mono);letter-spacing:.5px}
+.badge-cyan{background:var(--cyan-dim);color:var(--cyan);border:1px solid rgba(0,229,255,.2)}
+.badge-violet{background:var(--violet-dim);color:var(--violet);border:1px solid rgba(179,136,255,.2)}
+.badge-amber{background:var(--amber-dim);color:var(--amber);border:1px solid rgba(255,215,64,.2)}
+.badge-emerald{background:var(--emerald-dim);color:var(--emerald);border:1px solid rgba(105,240,174,.2)}
+.badge-rose{background:var(--rose-dim);color:var(--rose);border:1px solid rgba(255,82,119,.15)}
+
+/* ===== TABLE ===== */
+.table-wrap{overflow-x:auto;margin:16px 0;border:1px solid var(--border);border-radius:10px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+thead{background:var(--bg-elevated)}
+th{font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:1px;text-transform:uppercase;color:var(--text-muted);text-align:left;padding:12px 16px;border-bottom:1px solid var(--border)}
+td{padding:12px 16px;border-bottom:1px solid rgba(35,35,58,.5);color:var(--text-secondary);vertical-align:top}
+tr:last-child td{border-bottom:none}
+tr:hover td{background:var(--bg-elevated)}
+td code{font-size:12px}
+
+/* ===== FLOW DIAGRAM ===== */
+.flow{display:flex;align-items:center;gap:0;margin:20px 0;flex-wrap:wrap;justify-content:center}
+.flow-node{background:var(--bg-card);border:1px solid var(--border);border-radius:8px;padding:12px 18px;font-family:var(--mono);font-size:12px;text-align:center;min-width:140px;position:relative}
+.flow-node.highlight{border-color:var(--cyan);box-shadow:0 0 20px var(--cyan-dim)}
+.flow-node.v-h{border-color:var(--violet);box-shadow:0 0 15px var(--violet-dim)}
+.flow-node.a-h{border-color:var(--amber);box-shadow:0 0 15px var(--amber-dim)}
+.flow-node.e-h{border-color:var(--emerald);box-shadow:0 0 15px var(--emerald-dim)}
+.flow-arrow{font-family:var(--mono);color:var(--text-muted);padding:0 4px;font-size:16px}
+.flow-down{display:flex;flex-direction:column;align-items:center;gap:0;margin:16px 0}
+.flow-down .flow-arrow-v{font-family:var(--mono);color:var(--text-muted);font-size:18px;padding:4px 0}
+
+/* ===== TIMELINE ===== */
+.timeline{position:relative;padding-left:32px;margin:20px 0}
+.timeline::before{content:'';position:absolute;left:11px;top:0;bottom:0;width:2px;background:var(--border)}
+.timeline-item{position:relative;margin-bottom:24px}
+.timeline-item::before{content:'';position:absolute;left:-25px;top:6px;width:10px;height:10px;border-radius:50%;border:2px solid var(--cyan);background:var(--bg-deep)}
+.timeline-item.violet::before{border-color:var(--violet)}
+.timeline-item.amber::before{border-color:var(--amber)}
+.timeline-item.emerald::before{border-color:var(--emerald)}
+.timeline-item h4{margin:0 0 4px;font-size:15px}
+.timeline-item p{margin:0;font-size:13px}
+
+/* ===== DIAGRAM BOXES ===== */
+.arch-diagram{background:var(--code-bg);border:1px solid var(--border);border-radius:12px;padding:24px;margin:20px 0;font-family:var(--mono);font-size:12px;line-height:2;overflow-x:auto}
+.arch-diagram .l1{color:var(--cyan);font-weight:600}.arch-diagram .l2{color:var(--violet)}.arch-diagram .l3{color:var(--amber)}.arch-diagram .l4{color:var(--emerald)}.arch-diagram .ld{color:var(--text-muted)}
+
+/* ===== COLLAPSIBLE ===== */
+details{background:var(--bg-card);border:1px solid var(--border);border-radius:10px;margin:12px 0;overflow:hidden;transition:all .2s}
+details[open]{border-color:var(--border-glow)}
+details summary{padding:16px 20px;cursor:pointer;font-family:var(--display);font-weight:600;font-size:15px;color:var(--text-primary);
+  display:flex;align-items:center;gap:10px;list-style:none;user-select:none}
+details summary::-webkit-details-marker{display:none}
+details summary::before{content:'▸';display:inline-block;transition:transform .2s;color:var(--text-muted);font-size:14px}
+details[open] summary::before{transform:rotate(90deg);color:var(--cyan)}
+details summary:hover{background:var(--bg-elevated)}
+details .details-body{padding:0 20px 18px}
+
+/* ===== INFO BOX ===== */
+.info-box{border-left:3px solid;padding:16px 20px;border-radius:0 8px 8px 0;margin:16px 0;font-size:14px}
+.info-box.cyan{border-color:var(--cyan);background:var(--cyan-dim)}
+.info-box.violet{border-color:var(--violet);background:var(--violet-dim)}
+.info-box.amber{border-color:var(--amber);background:var(--amber-dim)}
+.info-box.emerald{border-color:var(--emerald);background:var(--emerald-dim)}
+.info-box strong{color:var(--text-primary)}
+
+/* ===== STAT ROW ===== */
+.stat-row{display:flex;gap:16px;flex-wrap:wrap;margin:20px 0}
+.stat-card{flex:1;min-width:150px;background:var(--bg-card);border:1px solid var(--border);border-radius:10px;padding:20px;text-align:center}
+.stat-card .stat-val{font-family:var(--display);font-size:32px;font-weight:800;margin-bottom:4px}
+.stat-card .stat-label{font-size:12px;color:var(--text-muted);font-family:var(--mono);text-transform:uppercase;letter-spacing:1px}
+.stat-card.cyan-s .stat-val{color:var(--cyan)}.stat-card.violet-s .stat-val{color:var(--violet)}
+.stat-card.amber-s .stat-val{color:var(--amber)}.stat-card.emerald-s .stat-val{color:var(--emerald)}
+
+/* ===== MOBILE ===== */
+.menu-toggle{display:none;position:fixed;top:16px;left:16px;z-index:200;background:var(--bg-card);border:1px solid var(--border);
+  border-radius:8px;padding:10px 14px;color:var(--text-primary);font-size:18px;cursor:pointer}
+@media(max-width:900px){
+  .sidebar{transform:translateX(-100%)}
+  .sidebar.open{transform:translateX(0)}
+  .main-content{margin-left:0;padding:30px 20px 80px}
+  .menu-toggle{display:block}
+  .hero h1{font-size:32px}
+  .stat-row{flex-direction:column}
+  .flow{flex-direction:column}
+  .flow-arrow{transform:rotate(90deg)}
+}
+
+/* ===== ANIMATIONS ===== */
+@keyframes fadeUp{from{opacity:0;transform:translateY(20px)}to{opacity:1;transform:translateY(0)}}
+.animate-in{animation:fadeUp .6s ease both}
+.delay-1{animation-delay:.1s}.delay-2{animation-delay:.2s}.delay-3{animation-delay:.3s}.delay-4{animation-delay:.4s}.delay-5{animation-delay:.5s}
+
+/* Divider */
+.divider{height:1px;background:linear-gradient(90deg,transparent,var(--border),transparent);margin:60px 0}
+</style>
+</head>
+<body>
+
+<button class="menu-toggle" onclick="document.querySelector('.sidebar').classList.toggle('open')">☰</button>
+
+<div class="page-wrapper">
+<!-- ===== SIDEBAR ===== -->
+<nav class="sidebar">
+  <div class="sidebar-header">
+    <h2>Claude Code</h2>
+    <div class="subtitle">architecture deep-dive</div>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">项目概览</div>
+    <a href="#overview" class="nav-link active"><span class="dot cyan"></span>核心技术栈</a>
+    <a href="#dir-structure" class="nav-link"><span class="dot cyan"></span>目录结构</a>
+    <a href="#entry-points" class="nav-link"><span class="dot cyan"></span>关键入口</a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">Agent 系统</div>
+    <a href="#agent-philosophy" class="nav-link"><span class="dot violet"></span>Agent 即工具</a>
+    <a href="#agent-types" class="nav-link"><span class="dot violet"></span>内置 Agent 类型</a>
+    <a href="#agent-engine" class="nav-link"><span class="dot violet"></span>运行引擎</a>
+    <a href="#agent-branches" class="nav-link"><span class="dot violet"></span>三种执行分支</a>
+    <a href="#agent-comm" class="nav-link"><span class="dot violet"></span>父子通信</a>
+    <a href="#agent-context" class="nav-link"><span class="dot violet"></span>上下文隔离</a>
+    <a href="#coordinator" class="nav-link"><span class="dot violet"></span>Coordinator 编排</a>
+    <a href="#agent-swarms" class="nav-link"><span class="dot violet"></span>Teams & Swarms</a>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">记忆系统</div>
+    <a href="#mem-types" class="nav-link"><span class="dot emerald"></span>四种记忆类型</a>
+    <a href="#mem-path" class="nav-link"><span class="dot emerald"></span>路径解析</a>
+    <a href="#mem-write" class="nav-link"><span class="dot emerald"></span>三层写入</a>
+    <a href="#mem-retrieval" class="nav-link"><span class="dot emerald"></span>查询检索</a>
+    <a href="#mem-session" class="nav-link"><span class="dot emerald"></span>会话记忆</a>
+    <a href="#mem-agent" class="nav-link"><span class="dot emerald"></span>Agent 专用记忆</a>
+    <a href="#mem-team" class="nav-link"><span class="dot emerald"></span>团队记忆</a>
+    <a href="#mem-lifecycle" class="nav-link"><span class="dot emerald"></span>生命周期</a>
+  </div>
+</nav>
+
+<!-- ===== MAIN CONTENT ===== -->
+<main class="main-content">
+
+<!-- HERO -->
+<header class="hero animate-in">
+  <div class="hero-badge"><span class="pulse"></span> SOURCE ANALYSIS — 3,252 FILES</div>
+  <h1>Claude Code<br>架构深度解析</h1>
+  <p class="lead">Anthropic 官方终端 AI 编程助手的系统架构全景图 — 涵盖 Ink 渲染引擎、多智能体编排系统与自组织记忆体系。</p>
+  <div class="stat-row" style="margin-top:32px">
+    <div class="stat-card cyan-s"><div class="stat-val">3,252</div><div class="stat-label">Source Files</div></div>
+    <div class="stat-card violet-s"><div class="stat-val">6+</div><div class="stat-label">Agent Types</div></div>
+    <div class="stat-card amber-s"><div class="stat-val">4</div><div class="stat-label">Memory Types</div></div>
+    <div class="stat-card emerald-s"><div class="stat-val">42+</div><div class="stat-label">Built-in Tools</div></div>
+  </div>
+</header>
+
+<!-- ============================================================ -->
+<!-- SECTION 1: PROJECT OVERVIEW -->
+<!-- ============================================================ -->
+<div class="divider"></div>
+<section id="overview" class="section animate-in delay-1">
+  <div class="section-number">01</div>
+  <h2><span class="accent">项目概览</span></h2>
+  <p class="section-desc">Claude Code 是 Anthropic 官方的终端 AI 编程助手，一个基于 TypeScript/React 的大型应用，使用自定义终端渲染引擎将 React 组件渲染为 ANSI 终端输出。</p>
+
+  <h3>核心技术栈</h3>
+  <div class="card-grid">
+    <div class="card">
+      <div class="card-icon">&#9670;</div>
+      <h4>TypeScript / TSX</h4>
+      <p>3,252 个源文件，1,902 个 .ts + 1,332 个 .tsx，全部类型安全</p>
+    </div>
+    <div class="card">
+      <div class="card-icon">&#9670;</div>
+      <h4>Bun 运行时</h4>
+      <p>Bun 作为 bundler 和 runtime，<code>bun:bundle</code> feature flags 控制模块加载</p>
+    </div>
+    <div class="card">
+      <div class="card-icon">&#9670;</div>
+      <h4>自定义 Ink 引擎</h4>
+      <p>完整的 React reconciler，将 React 树渲染为 ANSI 终端输出，支持 alt-screen、文本选择、鼠标事件</p>
+    </div>
+    <div class="card">
+      <div class="card-icon">&#9670;</div>
+      <h4>Commander.js</h4>
+      <p>CLI 参数解析与路由分发，支持多子命令和全局选项</p>
+    </div>
+    <div class="card">
+      <div class="card-icon">&#9670;</div>
+      <h4>OpenTelemetry</h4>
+      <p>全链路遥测与 Tracing，支持性能分析与错误追踪</p>
+    </div>
+    <div class="card">
+      <div class="card-icon">&#9670;</div>
+      <h4>GrowthBook</h4>
+      <p>Feature Flag 系统，控制实验性功能的灰度发布</p>
+    </div>
+  </div>
+
+  <h3 id="dir-structure">核心目录结构</h3>
+  <div class="arch-diagram">
+<span class="l1">src/</span><br>
+<span class="ld">├── </span><span class="l2">ink/</span><span class="ld">          </span>← 自定义终端渲染引擎（React reconciler → ANSI）<br>
+<span class="ld">│   ├── </span><span class="l2">ink.tsx</span><span class="ld">     </span>← 核心 Ink 类：渲染循环、光标控制、屏幕 diff<br>
+<span class="ld">│   ├── </span><span class="l2">reconciler.ts</span><span class="ld"> </span>← React reconciler host config<br>
+<span class="ld">│   ├── </span><span class="l2">screen.ts</span><span class="ld">   </span>← 终端屏幕缓冲区<br>
+<span class="ld">│   ├── </span><span class="l2">termio/</span><span class="ld">     </span>← ANSI/CSI/DEC/OSC/ESC/SGR 解析器<br>
+<span class="ld">│   ├── </span><span class="l2">events/</span><span class="ld">     </span>← 键盘/鼠标/焦点事件系统<br>
+<span class="ld">│   └── </span><span class="l2">layout/</span><span class="ld">     </span>← Yoga bindings + 几何布局引擎<br>
+<span class="ld">├── </span><span class="l3">tools/</span><span class="ld">        </span>← 42+ 工具实现（Bash / Read / Edit / WebSearch / MCP）<br>
+<span class="ld">├── </span><span class="l3">services/</span><span class="ld">     </span>← 核心服务（API / MCP / OAuth / 插件 / 遥测）<br>
+<span class="ld">├── </span><span class="l4">components/</span><span class="ld">   </span>← React UI 组件（布局 / 对话框 / 设计系统）<br>
+<span class="ld">├── </span><span class="l4">commands/</span><span class="ld">     </span>← 70+ CLI 命令<br>
+<span class="ld">├── </span><span class="l3">hooks/</span><span class="ld">        </span>← 82+ React hooks<br>
+<span class="ld">├── </span><span class="l2">memdir/</span><span class="ld">       </span>← 记忆系统核心<br>
+<span class="ld">├── </span><span class="l2">coordinator/</span><span class="ld">  </span>← Coordinator 编排模式<br>
+<span class="ld">├── </span><span class="l3">state/</span><span class="ld">        </span>← AppState 状态管理<br>
+<span class="ld">├── </span><span class="l3">tasks/</span><span class="ld">        </span>← 后台任务系统<br>
+<span class="ld">├── </span><span class="l3">skills/</span><span class="ld">       </span>← 技能系统<br>
+<span class="ld">├── </span><span class="l3">plugins/</span><span class="ld">      </span>← 插件系统<br>
+<span class="ld">├── </span><span class="l2">entrypoints/</span><span class="ld">  </span>← 应用入口（cli.tsx / init.ts / mcp.ts）<br>
+<span class="ld">└── </span><span class="l3">utils/</span><span class="ld">        </span>← 3,310 个工具函数文件（最大的目录）<br>
+  </div>
+
+  <h3 id="entry-points">关键入口点</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>入口文件</th><th>职责</th><th>关键行为</th></tr></thead>
+      <tbody>
+        <tr><td><code>entrypoints/cli.tsx</code></td><td>CLI 启动入口</td><td>处理 <code>--version</code> 快速路径，动态加载其余模块保证快速启动</td></tr>
+        <tr><td><code>main.tsx</code></td><td>主应用逻辑</td><td>804KB 单体文件：参数解析、认证、会话管理、工具加载、MCP、Feature Flags、UI 渲染</td></tr>
+        <tr><td><code>entrypoints/init.ts</code></td><td>初始化入口</td><td>OAuth / 遥测 / 策略限制 / MTLS / 优雅关闭</td></tr>
+        <tr><td><code>ink.ts</code></td><td>渲染引擎 API</td><td>公开 Ink 渲染引擎 + Box / Text / Button 等终端 UI 原语</td></tr>
+        <tr><td><code>replLauncher.tsx</code></td><td>REPL 交互</td><td>交互式对话循环，历史管理，多行输入</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<div class="divider"></div>
+
+<!-- ============================================================ -->
+<!-- SECTION 2: AGENT SYSTEM -->
+<!-- ============================================================ -->
+<section id="agent-philosophy" class="section animate-in delay-2">
+  <div class="section-number">02</div>
+  <h2><span class="accent">Agent 系统</span>设计</h2>
+  <p class="section-desc">Agent 的本质是工具 — 通过 LLM 的 Agent() 工具调用触发，子 Agent 在隔离的上下文中独立运行，结果以结构化 XML 块返回给父 Agent。</p>
+
+  <h3 class="violet-h">Agent 即工具的设计哲学</h3>
+  <p>Agent 作为 <code>AgentTool.tsx</code>（~1,700 行）中的工具存在，通过 <code>Agent()</code> 调用触发。输入 Schema 用 Zod 定义：</p>
+
+  <pre><code><span class="kw">Agent</span>({
+  <span class="fn">description</span>:      <span class="str">string</span>,      <span class="cm">// 3-5 字描述，显示在状态栏</span>
+  <span class="fn">prompt</span>:           <span class="str">string</span>,       <span class="cm">// 任务指令，必须自包含</span>
+  <span class="fn">subagent_type</span>:    <span class="str">string?</span>,      <span class="cm">// 智能体类型，默认 general-purpose</span>
+  <span class="fn">model</span>:            <span class="str">'sonnet'</span> | <span class="str">'opus'</span> | <span class="str">'haiku'</span> | <span class="str">'inherit'</span>,
+  <span class="fn">run_in_background</span>: <span class="str">boolean?</span>,    <span class="cm">// 后台运行</span>
+  <span class="fn">name</span>:             <span class="str">string?</span>,      <span class="cm">// 可寻址名称（via SendMessage）</span>
+  <span class="fn">team_name</span>:        <span class="str">string?</span>,      <span class="cm">// 团队归属</span>
+  <span class="fn">cwd</span>:              <span class="str">string?</span>,      <span class="cm">// 工作目录覆盖</span>
+  <span class="fn">isolation</span>:        <span class="str">'worktree'</span> | <span class="str">'remote'</span>,
+})</code></pre>
+
+  <div class="info-box violet">
+    <strong>核心洞察：</strong> Agent 不是独立的进程，而是工具调用。父 LLM 决定何时、如何派生子 Agent，子 Agent 的结果回到父对话流中作为用户消息。
+  </div>
+</section>
+
+<section id="agent-types" class="section">
+  <h3 class="violet-h">内置 Agent 类型</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Agent 类型</th><th>工具权限</th><th>默认模型</th><th>权限模式</th><th>关键特征</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><span class="badge badge-cyan">general-purpose</span></td>
+          <td><code>['*']</code> 全部</td>
+          <td>inherit</td>
+          <td>default</td>
+          <td>通用型，完成复杂任务后返回简洁报告</td>
+        </tr>
+        <tr>
+          <td><span class="badge badge-violet">Explore</span></td>
+          <td>Read / Bash / Grep / Glob</td>
+          <td>inherit</td>
+          <td>dontAsk</td>
+          <td>只读搜索专家，禁用写操作和嵌套 Agent，<code>omitClaudeMd: true</code></td>
+        </tr>
+        <tr>
+          <td><span class="badge badge-violet">Plan</span></td>
+          <td>同 Explore</td>
+          <td>inherit</td>
+          <td>dontAsk</td>
+          <td>只读架构规划，<code>ONE_SHOT</code> 类型</td>
+        </tr>
+        <tr>
+          <td><span class="badge badge-amber">Verification</span></td>
+          <td>Read + 只读 Bash</td>
+          <td>inherit</td>
+          <td>dontAsk</td>
+          <td>必须以 <code>VERDICT: PASS/FAIL/PARTIAL</code> 结尾，<code>background: true</code></td>
+        </tr>
+        <tr>
+          <td><span class="badge badge-emerald">claude-code-guide</span></td>
+          <td>Read / Bash / WebFetch / WebSearch</td>
+          <td>haiku</td>
+          <td>dontAsk</td>
+          <td>文档查询专家，使用最轻量模型</td>
+        </tr>
+        <tr>
+          <td><span class="badge badge-rose">Fork</span>（实验）</td>
+          <td><code>['*']</code></td>
+          <td>inherit</td>
+          <td>bubble</td>
+          <td>缓存共享派生 worker，用户不可选</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="agent-engine" class="section">
+  <h3 class="violet-h">runAgent 运行引擎</h3>
+  <p>核心是一个 <code>AsyncGenerator&lt;Message, void&gt;</code>，执行流程：</p>
+
+  <div class="flow-down">
+    <div class="flow-node highlight">1. 创建隔离 ToolUseContext<br><span style="color:var(--text-muted);font-size:11px">clone readFileState / 新 abortController</span></div>
+    <div class="flow-arrow-v">&#x25BC;</div>
+    <div class="flow-node v-h">2. 解析模型<br><span style="color:var(--text-muted);font-size:11px">getAgentModel() — inherit/sonnet/opus/haiku</span></div>
+    <div class="flow-arrow-v">&#x25BC;</div>
+    <div class="flow-node v-h">3. 构建 System Prompt<br><span style="color:var(--text-muted);font-size:11px">agentDefinition.getSystemPrompt() + env 增强</span></div>
+    <div class="flow-arrow-v">&#x25BC;</div>
+    <div class="flow-node a-h">4. 配置权限<br><span style="color:var(--text-muted);font-size:11px">async → shouldAvoidPermissionPrompts=true</span></div>
+    <div class="flow-arrow-v">&#x25BC;</div>
+    <div class="flow-node a-h">5. 初始化独立 MCP Server<br><span style="color:var(--text-muted);font-size:11px">加法模式，finally 中清理</span></div>
+    <div class="flow-arrow-v">&#x25BC;</div>
+    <div class="flow-node e-h">6. 预加载 Skills<br><span style="color:var(--text-muted);font-size:11px">从 agent frontmatter 定义中提取</span></div>
+    <div class="flow-arrow-v">&#x25BC;</div>
+    <div class="flow-node e-h">7. LLM 查询循环<br><span style="color:var(--text-muted);font-size:11px">yield message → 工具调用 → 继续直到最终回复</span></div>
+    <div class="flow-arrow-v">&#x25BC;</div>
+    <div class="flow-node">8. 清理 + 返回<br><span style="color:var(--text-muted);font-size:11px">MCP / session hooks / file cache / 元数据</span></div>
+  </div>
+</section>
+
+<section id="agent-branches" class="section">
+  <h3 class="violet-h">三种执行分支</h3>
+  <div class="card-grid">
+    <div class="card" style="border-color:var(--rose);border-left:3px solid var(--rose)">
+      <h4><span class="badge badge-rose">团队衍生</span></h4>
+      <p><code>team_name</code> + <code>name</code> 同时提供 → 通过 <code>spawnMultiAgent.ts</code> 在 tmux/iTerm2 中衍生独立面板</p>
+    </div>
+    <div class="card" style="border-color:var(--amber);border-left:3px solid var(--amber)">
+      <h4><span class="badge badge-amber">远程隔离</span></h4>
+      <p><code>isolation === 'remote'</code> → 通过 <code>teleportToRemote()</code> 在 CCR 远程环境执行</p>
+    </div>
+    <div class="card" style="border-color:var(--cyan);border-left:3px solid var(--cyan)">
+      <h4><span class="badge badge-cyan">标准子 Agent</span></h4>
+      <p>默认路径，进程内运行。分同步（阻塞等待）和异步（后台 + 通知）两种模式</p>
+    </div>
+  </div>
+</section>
+
+<section id="agent-comm" class="section">
+  <h3 class="violet-h">父子通信机制</h3>
+
+  <h4>父 → 子</h4>
+  <ul style="list-style:none;padding:0">
+    <li style="padding:6px 0;color:var(--text-secondary)">&#9656; <code>prompt</code> — 作为初始 user message 传递给子 Agent</li>
+    <li style="padding:6px 0;color:var(--text-secondary)">&#9656; Fork 模式下 — 复制父对话前缀（确保 prompt cache 命中）</li>
+    <li style="padding:6px 0;color:var(--text-secondary)">&#9656; <code>initialPrompt</code> — agent frontmatter 中定义的初始化提示被注入首轮</li>
+  </ul>
+
+  <h4>子 → 父</h4>
+  <p>子 Agent 完成后通过 <code>&lt;task-notification&gt;</code> XML 块返回结果：</p>
+  <pre><code><span class="kw">&lt;task-notification&gt;</span>
+  <span class="kw">&lt;task-id&gt;</span><span class="str">a1be1987711d5cc65</span><span class="kw">&lt;/task-id&gt;</span>
+  <span class="kw">&lt;status&gt;</span><span class="str">completed</span><span class="kw">&lt;/status&gt;</span>
+  <span class="kw">&lt;summary&gt;</span><span class="str">Explore agent finished</span><span class="kw">&lt;/summary&gt;</span>
+  <span class="kw">&lt;result&gt;</span><span class="str">Found 3 matching files...</span><span class="kw">&lt;/result&gt;</span>
+  <span class="kw">&lt;usage&gt;</span><span class="str">42.1k input / 1.8k output</span><span class="kw">&lt;/usage&gt;</span>
+<span class="kw">&lt;/task-notification&gt;</span></code></pre>
+  <p>该 XML 块作为 <strong>user-role 消息</strong>注入父对话流。父可通过 <code>SendMessage({ to: agentId })</code> 续接子 Agent。</p>
+</section>
+
+<section id="agent-context" class="section">
+  <h3 class="violet-h">上下文隔离设计</h3>
+  <p><code>createSubagentContext()</code> 创建完全隔离的子 Agent 上下文：</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>字段</th><th>行为</th></tr></thead>
+      <tbody>
+        <tr><td><code>readFileState</code></td><td>从父上下文克隆，子修改不影响父</td></tr>
+        <tr><td><code>abortController</code></td><td>独立创建，但父 abort 会传播到子</td></tr>
+        <tr><td><code>getAppState</code></td><td>包装为 <code>shouldAvoidPermissionPrompts=true</code></td></tr>
+        <tr><td><code>setAppState</code> / <code>setResponseLength</code></td><td>默认 no-op（可通过 <code>shareSetAppState</code> 放开）</td></tr>
+        <tr><td><code>addNotification</code> / <code>setToolJSX</code></td><td><code>undefined</code> — 子 Agent 无法控制父 UI</td></tr>
+        <tr><td>query tracking depth</td><td>每层嵌套 +1 深度</td></tr>
+        <tr><td>Memory / Skill 触发器</td><td>独立集合（<code>nestedMemoryAttachmentTriggers</code> 等）</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h4>并发安全 — AsyncLocalStorage</h4>
+  <p>多个 Agent 可同时运行在同一进程中，通过 <code>agentContext.ts</code> 的 <code>AsyncLocalStorage</code> 追踪当前运行的 Agent 身份：</p>
+  <pre><code>{
+  <span class="fn">agentId</span>: <span class="str">"a1be1987711d5cc65"</span>,
+  <span class="fn">parentSessionId</span>: <span class="str">"..."</span>,
+  <span class="fn">agentType</span>: <span class="str">"Explore"</span>,
+  <span class="fn">subagentName</span>: <span class="str">"explore-agent"</span>,
+  <span class="fn">isBuiltIn</span>: <span class="kw">true</span>,
+  <span class="fn">invokingRequestId</span>: <span class="str">"..."</span>,
+}</code></pre>
+</section>
+
+<section id="coordinator" class="section">
+  <h3 class="violet-h">Coordinator 编排模式</h3>
+  <p>Coordinator 是一个 ~370 行 system prompt 的编排 Agent，负责跨 worker 编排、结果综合。</p>
+
+  <div class="flow">
+    <div class="flow-node e-h">Research<br><span style="color:var(--text-muted);font-size:10px">并行 Worker</span></div>
+    <div class="flow-arrow">&#x2192;</div>
+    <div class="flow-node v-h">Synthesis<br><span style="color:var(--text-muted);font-size:10px">Coordinator</span></div>
+    <div class="flow-arrow">&#x2192;</div>
+    <div class="flow-node highlight">Implementation<br><span style="color:var(--text-muted);font-size:10px">Workers</span></div>
+    <div class="flow-arrow">&#x2192;</div>
+    <div class="flow-node a-h">Verification<br><span style="color:var(--text-muted);font-size:10px">Verification Agent</span></div>
+  </div>
+
+  <div class="card" style="margin-top:20px">
+    <h4>编排策略</h4>
+    <p><strong>"并发是你的超能力"</strong> — Coordinator 被明确指导最大化并行 worker 数量：</p>
+    <ul style="color:var(--text-secondary);padding-left:20px;margin-top:8px">
+      <li>只读任务：可大量并行（Explore / Plan）</li>
+      <li>写入任务：限制并发数避免冲突</li>
+      <li>Prompt 必须自包含：Worker 看不到父对话</li>
+      <li>提供 Continue vs Spawn 决策矩阵</li>
+    </ul>
+  </div>
+</section>
+
+<section id="agent-swarms" class="section">
+  <h3 class="violet-h">Agent Teams & Swarms</h3>
+  <p>实验性功能，通过 <code>CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS</code> 环境变量 + GrowthBook <code>tengu_amber_flint</code> gate 控制。三种衍生后端：</p>
+
+  <div class="card-grid">
+    <div class="card">
+      <h4><span class="badge badge-cyan">进程内</span></h4>
+      <p><code>AsyncLocalStorage</code> 隔离身份，同一 Node.js 进程运行，扁平编制（不能产生 sub-teammates）</p>
+    </div>
+    <div class="card">
+      <h4><span class="badge badge-violet">分屏</span></h4>
+      <p>tmux / iTerm2 分窗，CLI 标志传递身份（<code>--agent-id</code>, <code>--agent-name</code>, <code>--parent-session-id</code>）</p>
+    </div>
+    <div class="card">
+      <h4><span class="badge badge-amber">独立窗口</span></h4>
+      <p>传统模式，每个 teammate 独立 tmux 窗口，完全隔离的终端会话</p>
+    </div>
+  </div>
+
+  <div class="info-box cyan" style="margin-top:16px">
+    <strong>Mailbox 通信：</strong>Leader 通过 <code>writeToMailbox()</code> 向成员发送指令，成员的 Inbox Poller 将其作为首轮输入获取。
+  </div>
+
+  <h4>架构总览</h4>
+  <div class="arch-diagram">
+<span class="l1">父 Agent (LLM 主循环)</span><br>
+<span class="ld">├── </span><span class="l2">AgentTool</span><span class="ld"> (工具调用触发)</span><br>
+<span class="ld">│   ├── </span><span class="l3">团队衍生</span><span class="ld">   </span>tmux/iTerm2, 邮箱系统<br>
+<span class="ld">│   ├── </span><span class="l3">远程隔离</span><span class="ld">   </span>teleport to remote env<br>
+<span class="ld">│   └── </span><span class="l4">标准子 Agent</span><br>
+<span class="ld">│       ├── </span><span class="l4">同步</span><span class="ld">     阻塞等待结果</span><br>
+<span class="ld">│       └── </span><span class="l4">异步</span><span class="ld">     后台运行 + 通知回调</span><br>
+<span class="ld">├── </span><span class="l2">Coordinator Mode</span><span class="ld"> (编排)</span><br>
+<span class="ld">│   ├── </span><span class="l3">并行 Worker</span><span class="ld">  研究</span><br>
+<span class="ld">│   ├── </span><span class="l3">结果综合</span><br>
+<span class="ld">│   └── </span><span class="l3">派实施</span><span class="ld"> / 验证</span><br>
+<span class="ld">└── </span><span class="l2">通信</span><br>
+<span class="ld">    ├── </span><span class="l4">父→子</span><span class="ld">:     </span>prompt + 可选 fork 前缀<br>
+<span class="ld">    └── </span><span class="l4">子→父</span><span class="ld">:     </span>&lt;task-notification&gt; XML 块<br>
+  </div>
+</section>
+
+<div class="divider"></div>
+
+<!-- ============================================================ -->
+<!-- SECTION 3: MEMORY SYSTEM -->
+<!-- ============================================================ -->
+<section id="mem-types" class="section animate-in delay-3">
+  <div class="section-number">03</div>
+  <h2><span class="emerald-text">记忆系统</span>设计</h2>
+  <p class="section-desc">多层级、多作用域、自组织的持久记忆架构 — 涵盖自动提取、后台整合、查询检索与会话压缩。</p>
+
+  <h3 class="h3-emerald">四种记忆类型</h3>
+  <div class="card-grid">
+    <div class="card" style="border-left:3px solid var(--cyan)">
+      <h4><span class="badge badge-cyan">user</span></h4>
+      <p>用户角色、目标、知识、偏好。<strong>始终私有</strong>，仅在个人记忆目录中。</p>
+    </div>
+    <div class="card" style="border-left:3px solid var(--violet)">
+      <h4><span class="badge badge-violet">feedback</span></h4>
+      <p>工作方式指导、纠正与确认。<strong>默认私有</strong>，项目级约定时可设为团队。</p>
+    </div>
+    <div class="card" style="border-left:3px solid var(--amber)">
+      <h4><span class="badge badge-amber">project</span></h4>
+      <p>工作进展、目标、事故复盘。<strong>强烈偏向团队</strong>，不可从代码/Git 推导的信息。</p>
+    </div>
+    <div class="card" style="border-left:3px solid var(--emerald)">
+      <h4><span class="badge badge-emerald">reference</span></h4>
+      <p>外部系统索引（Linear / Grafana / Slack）。<strong>通常为团队</strong>。</p>
+    </div>
+  </div>
+
+  <h4>记忆文件格式</h4>
+  <pre><code><span class="kw">---</span>
+<span class="fn">name</span>: <span class="str">pre-commit hook 配置</span>
+<span class="fn">description</span>: <span class="str">用户要求统一使用 /commit skill 提交</span>
+<span class="fn">type</span>: <span class="str">feedback</span>
+<span class="kw">---</span>
+
+用户希望所有代码变更都通过 <span class="str">/commit</span> skill 提交。
+<span class="num">**Why:**</span> 确保统一的提交信息与质量检查
+<span class="num">**How to apply:</span> 修改代码后自动调用 /commit，而非手动 git commit</code></pre>
+
+  <div class="info-box emerald" style="margin-top:16px">
+    <strong>不保存什么：</strong>代码模式、架构决策、Git 历史、调试方案、CLAUDE.md 内容、临时任务细节。
+  </div>
+</section>
+
+<section id="mem-path" class="section">
+  <h3 class="h3-emerald">记忆加载路径解析</h3>
+
+  <div class="arch-diagram">
+<span class="l1">环境变量 / 配置 (优先级从高到低)</span><br>
+<span class="ld">│</span><br>
+<span class="ld">├── </span><span class="l2">CLAUDE_COWORK_MEMORY_PATH_OVERRIDE</span><span class="ld">  → 直接覆盖</span><br>
+<span class="ld">├── </span><span class="l2">autoMemoryDirectory</span><span class="ld"> (settings.json)  → 受信任路径</span><br>
+<span class="ld">└── </span><span class="l3">默认路径解析:</span><br>
+<span class="ld">    </span><span class="ld">~/.claude/</span><br>
+<span class="ld">    └── projects/</span><br>
+<span class="ld">        └── </span><span class="l4">&lt;canonical-git-root-hash&gt;/</span><br>
+<span class="ld">            └── memory/</span><br>
+<span class="ld">                ├── </span><span class="l2">MEMORY.md</span><span class="ld">      ← 入口索引 (≤200行)</span><br>
+<span class="ld">                ├── </span><span class="l3">user_*.md</span><br>
+<span class="ld">                ├── </span><span class="l3">feedback_*.md</span><br>
+<span class="ld">                ├── </span><span class="l3">project_*.md</span><br>
+<span class="ld">                ├── </span><span class="l3">reference_*.md</span><br>
+<span class="ld">                ├── </span><span class="l4">logs/</span><span class="ld">           ← 每日日志</span><br>
+<span class="ld">                │   └── </span><span class="l4">2026/03/2026-03-27.md</span><br>
+<span class="ld">                └── </span><span class="l4">team/</span><span class="ld">          ← 团队目录 (可选)</span><br>
+  </div>
+
+  <div class="info-box cyan">
+    <strong>同一 git 仓库的所有 worktree 共享同一个记忆目录</strong> — 通过 <code>findCanonicalGitRoot()</code> 确定 canonical root。
+  </div>
+</section>
+
+<section id="mem-write" class="section">
+  <h3 class="h3-emerald">三层写入机制</h3>
+
+  <div class="timeline">
+    <div class="timeline-item cyan">
+      <h4><span class="badge badge-cyan">第 1 层 — 前台写入</span> LLM 自主写入</h4>
+      <p>LLM 收到 <code>Write</code>/<code>Edit</code> 工具调用，直接写入 <code>.md</code> 文件 + 更新 <code>MEMORY.md</code> 索引。两步：① 写独立文件 ② <code>MEMORY.md</code> 添加一行链接。</p>
+    </div>
+    <div class="timeline-item violet">
+      <h4><span class="badge badge-violet">第 2 层 — extractMemories</span> 后台自动提取</h4>
+      <p>每个 query loop 结束后，fire-and-forget fork 一个子 Agent（共享父 prompt cache），预注入 manifest，最多 5 轮提取记忆。主 Agent 已写入则跳过（互斥）。</p>
+    </div>
+    <div class="timeline-item amber">
+      <h4><span class="badge badge-amber">第 3 层 — autoDream</span> 记忆整合</h4>
+      <p>满足 时间门（≥24h）+ 会话门（≥5 新会话）+ 锁空闲，启动四阶段整合：Orient → Gather → Consolidate → Prune。PID 锁防并发，失败回滚。</p>
+    </div>
+  </div>
+
+  <details>
+    <summary>extractMemories 详细运行机制</summary>
+    <div class="details-body">
+      <p style="margin-top:12px;font-size:14px">触发条件：query loop 正常结束（无更多工具调用）</p>
+      <ul style="color:var(--text-secondary);padding-left:20px;margin:12px 0">
+        <li>使用 <code>runForkedAgent</code> 共享父 prompt cache</li>
+        <li>节流：可配置 N 轮触发一次（默认 1）</li>
+        <li>合并：正在运行中的提取，后续请求 stash 后跑</li>
+        <li>工具限制：只读 Bash + 限定目录内的 Edit/Write</li>
+        <li>最多 5 轮防止 verification rabbit holes</li>
+        <li>写入后返回 <code>memory_saved</code> 系统消息</li>
+      </ul>
+    </div>
+  </details>
+</section>
+
+<section id="mem-retrieval" class="section">
+  <h3 class="h3-emerald">查询时检索</h3>
+  <p>每个用户查询触发 Sonnet side-query 检索相关记忆：</p>
+  <div class="flow-down">
+    <div class="flow-node e-h">1. scanMemoryFiles()<br><span style="color:var(--text-muted);font-size:11px">扫描 memory 目录所有 .md（排除 MEMORY.md）</span></div>
+    <div class="flow-arrow-v">&#x25BC;</div>
+    <div class="flow-node e-h">2. 读取 frontmatter<br><span style="color:var(--text-muted);font-size:11px">name + description + type + 时间戳</span></div>
+    <div class="flow-arrow-v">&#x25BC;</div>
+    <div class="flow-node a-h">3. 格式化 manifest<br><span style="color:var(--text-muted);font-size:11px">[type] filename (time): description</span></div>
+    <div class="flow-arrow-v">&#x25BC;</div>
+    <div class="flow-node a-h">4. Sonnet side-query<br><span style="color:var(--text-muted);font-size:11px">LLM 判断相关性，"If unsure, do not include"</span></div>
+    <div class="flow-arrow-v">&#x25BC;</div>
+    <div class="flow-node highlight">5. 返回 ≤ 5 个文件路径<br><span style="color:var(--text-muted);font-size:11px">过滤 alreadySurfaced，注入 &lt;system-reminder&gt;</span></div>
+  </div>
+</section>
+
+<section id="mem-session" class="section">
+  <h3 class="h3-emerald">会话记忆 (Session Memory)</h3>
+  <p><strong>独立于自动记忆</strong>，路径：<code>~/.claude/session-memory/&lt;session-id&gt;.md</code>。这是一个临时工作笔记，替代传统 compaction：</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>字段</th><th>用途</th></tr></thead>
+      <tbody>
+        <tr><td>Session Title</td><td>对话会话标题</td></tr>
+        <tr><td>Current State</td><td>当前工作状态</td></tr>
+        <tr><td>Task</td><td>任务规格</td></tr>
+        <tr><td>Files and Functions</td><td>相关文件和函数</td></tr>
+        <tr><td>Workflow</td><td>工作流</td></tr>
+        <tr><td>Errors & Corrections</td><td>错误与修正记录</td></tr>
+        <tr><td>Documentations</td><td>代码库文档</td></tr>
+        <tr><td>Learnings / Key results</td><td>学习成果</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="info-box amber" style="margin-top:16px">
+    <strong>替代 compaction：</strong>对话过长时直接用 session memory 内容做摘要，不调用 compaction API。阈值：最小 10K token 初始化，40K 最大，按工具调用间隔更新。
+  </div>
+</section>
+
+<section id="mem-agent" class="section">
+  <h3 class="h3-emerald">Agent 专用记忆</h3>
+  <p>不同 Agent 类型维护各自的持久记忆，三作用域：</p>
+  <div class="arch-diagram">
+<span class="l2">Agent Memory (按 agentType 隔离)</span><br>
+<span class="ld">├── </span><span class="l3">user 级</span><span class="ld">   </span>→ <span class="l4">~/.claude/agent-memory/&lt;agentType&gt;/</span><br>
+<span class="ld">├── </span><span class="l3">project 级</span><span class="ld"> </span>→ <span class="l4">&lt;cwd&gt;/.claude/agent-memory/&lt;agentType&gt;/</span><br>
+<span class="ld">└── </span><span class="l3">local 级</span><span class="ld">   </span>→ <span class="l4">&lt;cwd&gt;/.claude/agent-memory-local/&lt;agentType&gt;/</span><br>
+  </div>
+  <p>使用相同的 <code>buildMemoryPrompt()</code> 机制，显示名为 <em>"Persistent Agent Memory"</em>。</p>
+</section>
+
+<section id="mem-team" class="section">
+  <h3 class="h3-emerald">团队记忆</h3>
+  <p>路径：<code>&lt;autoMemPath&gt;/team/</code>，每个团队目录有独立的 <code>MEMORY.md</code>。与个人记忆并行加载到上下文中。</p>
+
+  <h4>路径安全校验（PSR M22186）</h4>
+  <ul style="list-style:none;padding:0">
+    <li style="padding:6px 0;color:var(--text-secondary)">&#9312; <strong>第一遍：</strong><code>path.resolve()</code> 快速拒绝 <code>..</code></li>
+    <li style="padding:6px 0;color:var(--text-secondary)">&#9313; <strong>第二遍：</strong><code>realpath()</code> 深度检查最深层祖先，检测软链接逃逸</li>
+    <li style="padding:6px 0;color:var(--text-secondary)">&#9314; <strong>路径 key 清洗：</strong>拒空字节、URL 编码遍历、Unicode 规范化攻击、反斜杠、绝对路径</li>
+  </ul>
+</section>
+
+<section id="mem-lifecycle" class="section">
+  <h3 class="h3-emerald">记忆生命周期</h3>
+
+  <div class="arch-diagram" style="border-color:var(--emerald)">
+<span class="l1">查询循环结束</span><br>
+<span class="ld">│</span><br>
+<span class="ld">├── </span><span class="l4">extractMemories</span> <span class="ld">(后台 fork 子 Agent)</span><br>
+<span class="ld">│       └── 写入 auto-memory .md 文件</span><br>
+<span class="ld">│       └── 返回 &lt;system&gt; memory_saved 消息</span><br>
+<span class="ld">│</span><br>
+<span class="ld">└── </span><span class="l3">autoDream</span> <span class="ld">(后台整合, 24h + 5 sessions 触发)</span><br>
+<span class="ld">        └── Orient → Gather → Consolidate → Prune</span><br>
+<span class="ld">        └── 更新 MEMORY.md 索引, 删除过期</span><br>
+<br>
+<span class="l1">用户查询触发</span><br>
+<span class="ld">│</span><br>
+<span class="ld">├── </span><span class="l4">scanMemoryFiles()</span> <span class="ld">→ manifest</span><br>
+<span class="ld">├── </span><span class="l4">findRelevantMemories()</span> <span class="ld">→ Sonnet side-query ≤ 5</span><br>
+<span class="ld">└── 注入 &lt;system-reminder&gt; 上下文</span><br>
+<br>
+<span class="l1">层级架构</span><br>
+<span class="ld">├── </span><span class="l4">会话记忆</span><span class="ld">:  临时工作笔记 → 替代 compaction</span><br>
+<span class="ld">├── </span><span class="l4">自动记忆</span><span class="ld">:  项目级 + 团队级</span><br>
+<span class="ld">├── </span><span class="l4">Agent 记忆</span><span class="ld">:  按 agentType 隔离的长期记忆</span><br>
+<span class="ld">└── </span><span class="l4">团队记忆</span><span class="ld">:  共享目录带安全校验</span><br>
+  </div>
+
+  <details>
+    <summary>记忆老化与缓存管理</summary>
+    <div class="details-body">
+      <p style="margin-top:12px;font-size:14px"><strong>老化机制：</strong></p>
+      <ul style="color:var(--text-secondary);padding-left:20px;margin:10px 0;font-size:14px">
+        <li><code>memoryAgeDays()</code> — 文件 mtime 到今天的向下取整天数</li>
+        <li><code>memoryFreshnessText()</code> — 超过 1 天显示"此记忆是 N 天前的..."</li>
+        <li>老记忆在检索时被 Sonnet 选择性忽略</li>
+      </ul>
+      <p style="margin-top:16px"><strong>缓存管理：</strong></p>
+      <ul style="color:var(--text-secondary);padding-left:20px;margin:10px 0;font-size:14px">
+        <li>记忆文件路径被 memoized cache 缓存</li>
+        <li>后压缩时执行 <code>resetGetMemoryFilesCache()</code> 清除缓存</li>
+        <li>确保下一轮 LLM 调用能读取更新后的记忆文件</li>
+      </ul>
+      <p style="margin-top:16px"><strong>/remember skill：</strong>记忆审计，分类→提升→清理重复和过期条目</p>
+      <p style="margin-top:8px"><strong>/memory 命令：</strong>交互式记忆编辑器</p>
+    </div>
+  </details>
+</section>
+
+<div style="height:80px"></div>
+
+</main>
+</div>
+
+<script>
+// Sticky sidebar active link tracking
+const sections = document.querySelectorAll('section[id], [id^="mem-"], [id^="agent-"]');
+const navLinks = document.querySelectorAll('.nav-link');
+
+const observer = new IntersectionObserver((entries) => {
+  entries.forEach(entry => {
+    if (entry.isIntersecting) {
+      navLinks.forEach(l => l.classList.remove('active'));
+      const id = entry.target.id;
+      const link = document.querySelector(`.nav-link[href="#${id}"]`);
+      if (link) link.classList.add('active');
+    }
+  });
+}, { rootMargin: '-20% 0px -60% 0px' });
+
+sections.forEach(s => observer.observe(s));
+
+// Smooth scroll with sidebar offset
+document.querySelectorAll('a[href^="#"]').forEach(a => {
+  a.addEventListener('click', e => {
+    e.preventDefault();
+    const target = document.querySelector(a.getAttribute('href'));
+    if (target) {
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      // Close mobile sidebar
+      document.querySelector('.sidebar').classList.remove('open');
+    }
+  });
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,996 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bridge 架构 — 远程会话控制</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&family=Instrument+Sans:wght@400;500;600;700;800&family=EB+Garamond:ital,wght@0,400;0,600;1,400&display=swap');
+
+  :root {
+    --bg: #080b10;
+    --bg-card: #0d121c;
+    --bg-elevated: #121a28;
+    --bg-code: #090f18;
+    --border: #1a2535;
+    --border-active: #e11d48;
+    --rose: #e11d48;
+    --rose-dim: #881337;
+    --rose-glow: rgba(225,29,72,0.12);
+    --amber: #fbbf24;
+    --green: #34d399;
+    --green-dim: #065f46;
+    --blue: #60a5fa;
+    --cyan: #22d3ee;
+    --violet: #a78bfa;
+    --text: #c8d6e5;
+    --text-dim: #5a6f80;
+    --text-bright: #e8f0f8;
+    --mono: 'JetBrains Mono', monospace;
+    --sans: 'Instrument Sans', system-ui, sans-serif;
+    --serif: 'EB Garamond', Georgia, serif;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 14.5px;
+    line-height: 1.7;
+    -webkit-font-smoothing: antialiased;
+  }
+  body::before {
+    content: '';
+    position: fixed;
+    top: -30%;
+    left: -20%;
+    width: 70%;
+    height: 70%;
+    background: radial-gradient(ellipse, rgba(225,29,72,0.04) 0%, transparent 70%);
+    pointer-events: none;
+  }
+
+  .container { max-width: 1060px; margin: 0 auto; padding: 0 28px; }
+
+  header {
+    padding: 56px 0 40px;
+    border-bottom: 1px solid var(--border);
+    position: relative;
+  }
+  header::after {
+    content: '';
+    position: absolute;
+    bottom: -1px;
+    left: 0;
+    width: 200px;
+    height: 1px;
+    background: linear-gradient(to right, var(--rose), transparent);
+  }
+  .header-meta {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--text-dim);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    margin-bottom: 20px;
+    display: flex;
+    gap: 18px;
+    flex-wrap: wrap;
+  }
+  header h1 {
+    font-family: var(--serif);
+    font-size: clamp(2rem, 4vw, 3.2rem);
+    font-weight: 400;
+    color: var(--text-bright);
+    line-height: 1.1;
+  }
+  header h1 em {
+    font-style: italic;
+    color: var(--rose);
+  }
+  .header-sub {
+    margin-top: 12px;
+    color: var(--text-dim);
+    max-width: 600px;
+    font-size: 15px;
+  }
+
+  .nav-bar {
+    position: sticky;
+    top: 0;
+    background: rgba(8,11,16,0.94);
+    backdrop-filter: blur(10px);
+    z-index: 100;
+    border-bottom: 1px solid var(--border);
+  }
+  .nav-bar .container {
+    display: flex;
+    overflow-x: auto;
+    gap: 2px;
+    padding: 8px 0;
+    scrollbar-width: none;
+  }
+  .nav-bar .container::-webkit-scrollbar { display: none; }
+  .nav-link {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    text-decoration: none;
+    padding: 7px 12px;
+    border-radius: 3px;
+    white-space: nowrap;
+    transition: all 0.2s ease;
+  }
+  .nav-link:hover { color: var(--rose); background: var(--rose-glow); }
+
+  section { padding: 44px 0; border-bottom: 1px solid var(--border); }
+  .section-label {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--rose-dim);
+    margin-bottom: 8px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .section-label::before {
+    content: '';
+    width: 8px;
+    height: 1px;
+    background: var(--rose-dim);
+  }
+  section h2 {
+    font-family: var(--serif);
+    font-size: clamp(1.4rem, 2.5vw, 2rem);
+    font-weight: 400;
+    color: var(--text-bright);
+    margin-bottom: 14px;
+  }
+  section p { color: var(--text); margin-bottom: 10px; }
+
+  pre {
+    background: var(--bg-code);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 20px 24px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.85;
+    position: relative;
+  }
+  pre::before {
+    content: attr(data-lang);
+    position: absolute;
+    top: 8px;
+    right: 12px;
+    font-family: var(--mono);
+    font-size: 9px;
+    color: var(--text-dim);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+  code {
+    font-family: var(--mono);
+    font-size: 0.86em;
+    background: var(--bg-code);
+    padding: 2px 7px;
+    border-radius: 3px;
+    border: 1px solid var(--border);
+    color: var(--amber);
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    color: inherit;
+  }
+  .kw { color: #a78bfa; }
+  .fn { color: #67e8f9; }
+  .str { color: var(--amber); }
+  .cm { color: #3d5266; font-style: italic; }
+  .num { color: var(--green); }
+  .tp { color: #f0abfc; }
+  .op { color: #64748b; }
+  .pr { color: var(--rose); }
+
+  .card-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 14px;
+    margin: 20px 0;
+  }
+  .card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 20px 24px;
+    transition: border-color 0.3s ease;
+  }
+  .card:hover { border-color: rgba(225,29,72,0.4); }
+  .card h4 {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-bright);
+    margin-bottom: 10px;
+  }
+  .card p { font-size: 13px; color: var(--text-dim); margin: 0; line-height: 1.65; }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 13px;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+  }
+  th {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    font-weight: 500;
+    background: var(--bg-card);
+  }
+  tr:hover td { background: rgba(225,29,72,0.03); }
+
+  .flow {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 16px 0;
+    padding: 18px 22px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+  .flow-step {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-bright);
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    padding: 8px 14px;
+    border-radius: 4px;
+    white-space: nowrap;
+  }
+  .flow-step.hl {
+    border-color: var(--rose);
+    background: var(--rose-glow);
+    color: var(--rose);
+  }
+  .flow-step.green {
+    border-color: var(--green);
+    background: rgba(52,211,153,0.08);
+    color: var(--green);
+  }
+  .flow-arrow { color: var(--text-dim); font-family: var(--mono); font-size: 12px; }
+
+  .takeaways { display: grid; gap: 12px; margin: 20px 0; }
+  .takeaway {
+    display: grid;
+    grid-template-columns: 40px 1fr;
+    gap: 16px;
+    align-items: start;
+    padding: 20px 24px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    border-left: 2px solid var(--rose);
+    transition: all 0.3s ease;
+  }
+  .takeaway:hover {
+    border-left-color: var(--amber);
+    background: rgba(13,18,28,0.95);
+  }
+  .takeaway-num {
+    font-family: var(--serif);
+    font-size: 26px;
+    color: var(--rose-dim);
+    text-align: center;
+    font-style: italic;
+  }
+  .takeaway h4 {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--text-bright);
+    margin-bottom: 6px;
+  }
+  .takeaway p {
+    font-size: 12.5px;
+    color: var(--text-dim);
+    margin: 0;
+    line-height: 1.6;
+  }
+
+  details {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    margin: 12px 0;
+    background: var(--bg-card);
+    transition: border-color 0.3s ease;
+  }
+  details[open] { border-color: var(--rose-dim); }
+  summary {
+    padding: 14px 20px;
+    cursor: pointer;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--text);
+    font-weight: 500;
+    user-select: none;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    transition: color 0.2s ease;
+  }
+  summary:hover { color: var(--rose); }
+  summary::before {
+    content: '▸';
+    color: var(--text-dim);
+    display: inline-block;
+    transition: transform 0.2s ease;
+  }
+  details[open] summary::before {
+    transform: rotate(90deg);
+    color: var(--rose);
+  }
+  details .content { padding: 0 20px 18px; }
+
+  .badge {
+    display: inline-block;
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.06em;
+    padding: 3px 10px;
+    border-radius: 3px;
+  }
+  .badge.rose { background: #4c0519; color: #fda4af; }
+  .badge.green { background: var(--green-dim); color: #6ee7b7; }
+  .badge.amber { background: #78350f; color: #fde68a; }
+  .badge.blue { background: #1e3a5f; color: #93c5fd; }
+  .badge.violet { background: #4c1d95; color: #c4b5fd; }
+  .badge.cyan { background: #083344; color: #67e8f9; }
+
+  .arch-diagram {
+    padding: 28px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    margin: 20px 0;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 2;
+    overflow-x: auto;
+  }
+  .arch-row {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 8px 14px;
+    margin: 2px 0;
+  }
+  .arch-row-label {
+    min-width: 180px;
+    font-weight: 600;
+    padding: 4px 12px;
+    border-radius: 4px;
+    border: 1px solid;
+    font-size: 11px;
+  }
+  .arch-val { color: var(--text-dim); font-size: 12px; }
+  .arch-divider {
+    height: 1px;
+    background: var(--border);
+    margin: 8px 0;
+  }
+
+  .gateway-list {
+    display: grid;
+    gap: 8px;
+    margin: 16px 0;
+  }
+  .gateway {
+    display: grid;
+    grid-template-columns: 200px 1fr 120px;
+    gap: 16px;
+    align-items: center;
+    padding: 14px 20px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg-card);
+    font-size: 13px;
+  }
+  .gateway-name {
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-bright);
+  }
+  .gateway-desc { color: var(--text-dim); }
+  .gateway-result {
+    font-family: var(--mono);
+    font-size: 11px;
+    text-align: right;
+    padding: 4px 10px;
+    border-radius: 3px;
+  }
+  .gateway-result.pass { background: rgba(52,211,153,0.08); color: var(--green); border: 1px solid rgba(52,211,153,0.2); }
+  .gateway-result.fail { background: rgba(251,113,133,0.08); color: var(--red); border: 1px solid rgba(251,113,133,0.2); }
+
+  @media (max-width: 768px) {
+    .container { padding: 0 16px; }
+    header { padding: 28px 0 20px; }
+    header h1 { font-size: 1.6rem; }
+    section { padding: 28px 0; }
+    pre { padding: 14px; font-size: 11px; }
+    .card-grid { grid-template-columns: 1fr; }
+    .takeaway { grid-template-columns: 32px 1fr; padding: 16px; }
+    .takeaway-num { font-size: 22px; }
+    table { display: block; overflow-x: auto; }
+    .flow { padding: 14px; overflow-x: auto; }
+    .gateway { grid-template-columns: 1fr; gap: 4px; padding: 14px; }
+    .arch-row { flex-direction: column; gap: 4px; }
+    .arch-row-label { min-width: auto; }
+  }
+</style>
+</head>
+<body>
+
+<div class="container">
+  <header>
+    <div class="header-meta">
+      <span>src/bridge/ (~350KB)</span>
+      <span>src/remote/</span>
+      <span>src/services/api/</span>
+    </div>
+    <h1>Bridge 远程会话控制</h1>
+    <p class="header-sub">本地 CLI 通过 WebSocket 连接到 claude.ai 前端，使 Web/Mobile 客户端能远程控制终端会话。</p>
+  </header>
+</div>
+
+<nav class="nav-bar">
+  <div class="container" style="max-width:1060px;padding:0 28px;">
+    <a href="#overview" class="nav-link">架构总览</a>
+    <a href="#gateway" class="nav-link">门控</a>
+    <a href="#connection" class="nav-link">连接</a>
+    <a href="#protocol" class="nav-link">消息协议</a>
+    <a href="#ingress" class="nav-link">消息路由</a>
+    <a href="#control" class="nav-link">控制请求</a>
+    <a href="#auth" class="nav-link">认证</a>
+    <a href="#permission" class="nav-link">权限委托</a>
+    <a href="#dedup" class="nav-link">去重</a>
+    <a href="#patterns-br" class="nav-link">模式总结</a>
+  </div>
+</nav>
+
+<!-- 1. Overview -->
+<section id="overview">
+  <div class="container">
+    <div class="section-label">01 — Overview</div>
+    <h2>Bridge 是什么？</h2>
+    <p>Bridge 是本地 CLI 进程与远程服务器之间的 WebSocket 隧道。它让 <strong>Web/Mobile 客户端能看到和控制本地终端会话</strong>——包括发送消息、中断、切换模型、修改权限模式。</p>
+
+    <div class="arch-diagram">
+      <div class="arch-row" style="display:flex;justify-content:center;align-items:center;gap:24px;flex-wrap:wrap;">
+        <div style="text-align:center;padding:20px 28px;border:1px solid var(--border);border-radius:6px;background:var(--bg-elevated);">
+          <div style="font-family:var(--mono);font-size:11px;color:var(--amber);margin-bottom:8px;">Claude Code CLI</div>
+          <div style="font-size:12px;color:var(--text-dim);">REPL · Agent · Tools</div>
+          <div style="font-size:11px;color:var(--text-dim);margin-top:4px;">本地终端</div>
+        </div>
+        <div style="font-family:var(--mono);color:var(--rose);font-size:20px;">
+          ══ WS Tunnel ══<br>
+          <span style="font-size:10px;color:var(--text-dim);">Control + Messages</span>
+        </div>
+        <div style="text-align:center;padding:20px 28px;border:1px solid var(--border);border-radius:6px;background:var(--bg-elevated);">
+          <div style="font-family:var(--mono);font-size:11px;color:var(--amber);margin-bottom:8px;">CCR Server</div>
+          <div style="font-size:12px;color:var(--text-dim);">Session Manager · Auth</div>
+          <div style="font-size:11px;color:var(--text-dim);margin-top:4px;">Bridge Gateway</div>
+        </div>
+        <div style="font-family:var(--mono);color:var(--text-dim);font-size:20px;">
+          ══ ══<br>
+          <span style="font-size:10px;">REST / SSE</span>
+        </div>
+        <div style="text-align:center;padding:20px 28px;border:1px solid var(--border);border-radius:6px;background:var(--bg-elevated);">
+          <div style="font-family:var(--mono);font-size:11px;color:var(--amber);margin-bottom:8px;">claude.ai</div>
+          <div style="font-size:12px;color:var(--text-dim);">Web / Mobile UI</div>
+          <div style="font-size:11px;color:var(--text-dim);margin-top:4px;">远程用户</div>
+        </div>
+      </div>
+    </div>
+
+    <h5 style="font-family:var(--mono);font-size:10px;letter-spacing:0.1em;text-transform:uppercase;color:var(--text-dim);margin:24px 0 12px;">三种 Bridge 模式</h5>
+    <table>
+      <thead>
+        <tr><th>模式</th><th>方向</th><th>用途</th><th>传输</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>Env Bridge (v1)</code></td>
+          <td>双向</td>
+          <td>传统 Remote Control</td>
+          <td>环境变量注入</td>
+        </tr>
+        <tr>
+          <td><code>Env-Less Bridge (v2)</code></td>
+          <td>双向</td>
+          <td>新一代 Remote Control</td>
+          <td>纯 WebSocket</td>
+        </tr>
+        <tr>
+          <td><code>CCR Mirror</code></td>
+          <td>单向 (outbound)</td>
+          <td>本地会话镜像到远程</td>
+          <td>环境变量 + 转发</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- 2. Gateway -->
+<section id="gateway">
+  <div class="container">
+    <div class="section-label">02 — Entitlement Gates</div>
+    <h2>权限门控链</h2>
+    <p>Bridge 需要连续通过 5 道门才能启用。</p>
+
+    <div class="gateway-list">
+      <div class="gateway">
+        <div class="gateway-name">1. BRIDGE_MODE 编译门</div>
+        <div class="gateway-desc"><code>feature('BRIDGE_MODE')</code> — 编译期裁剪，外部版本不含 Bridge 代码</div>
+        <div class="gateway-result pass">DCE</div>
+      </div>
+      <div class="gateway">
+        <div class="gateway-name">2. claude.ai 订阅</div>
+        <div class="gateway-desc">必须通过 claude.ai OAuth 登录 (排除 Bedrock/Vertex/API Key/Console)</div>
+        <div class="gateway-result pass">OAuth</div>
+      </div>
+      <div class="gateway">
+        <div class="gateway-name">3. User:Profile Scope</div>
+        <div class="gateway-desc">需要完整 scope — 长寿命 token (setup-token/env) 仅推理权限</div>
+        <div class="gateway-result pass">Scope</div>
+      </div>
+      <div class="gateway">
+        <div class="gateway-name">4. Organization UUID</div>
+        <div class="gateway-desc">从 OAuth account info 中提取 organizationUuid</div>
+        <div class="gateway-result pass">Id</div>
+      </div>
+      <div class="gateway">
+        <div class="gateway-name">5. GrowthBook gate</div>
+        <div class="gateway-desc"><code>tengu_ccr_bridge</code> — 组织级功能开关，远程可控制 rollout</div>
+        <div class="gateway-result pass">GB Gate</div>
+      </div>
+    </div>
+
+    <pre data-lang="typescript"><code><span class="kw">function</span> <span class="fn">isBridgeEnabled</span>(): <span class="tp">boolean</span> {
+  <span class="kw">return</span> <span class="fn">feature</span>(<span class="str">'BRIDGE_MODE'</span>)
+    ? <span class="fn">isClaudeAISubscriber</span>() &&       <span class="cm">// OAuth 认证</span>
+      <span class="fn">getGB</span>(<span class="str">'tengu_ccr_bridge'</span>)       <span class="cm">// 组织级 Gate</span>
+    : <span class="kw">false</span>
+}</code></pre>
+  </div>
+</section>
+
+<!-- 3. Connection lifecycle -->
+<section id="connection">
+  <div class="container">
+    <div class="section-label">03 — Connection Lifecycle</div>
+    <h2>连接生命周期</h2>
+
+    <div class="flow">
+      <div class="flow-step">初始化 (entrypoints/init.ts)</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step hl">鉴权 + Gate 检查</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">建立 WebSocket</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">Server: initialize</span>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step green">就绪</div>
+    </div>
+
+    <details>
+      <summary>传输层: ReplBridgeTransport</summary>
+      <div class="content">
+        <p style="font-size:13px;color:var(--text-dim);">Bridge 支持多种传输层的抽象，通过 transport 接口统一管理：</p>
+        <ul style="font-size:13px;color:var(--text-dim);margin:12px 0 0 20px;">
+          <li><strong>env-based (v1):</strong> 使用环境变量注入 OAuth token，通过 env 传递给子进程</li>
+          <li><strong>env-less (v2):</strong> 纯 WebSocket 连接，不依赖环境变量</li>
+          <li><strong>daemon worker:</strong> 守护进程模式，长连接的 worker 进程</li>
+        </ul>
+      </div>
+    </details>
+
+    <details>
+      <summary>断开与重连</summary>
+      <div class="content">
+        <p style="font-size:13px;color:var(--text-dim);">Bridge 断开时：</p>
+        <ol style="font-size:13px;color:var(--text-dim);margin:12px 0 0 20px;">
+          <li>发送 <code>makeResultMessage()</code> (空的 result) 触发服务器存档</li>
+          <li>清理 transport 状态</li>
+          <li>如果支持自动重连，尝试重新建立 WebSocket</li>
+        </ol>
+        <p style="font-size:12px;color:var(--text-dim);margin-top:8px;">
+          <span class="badge rose">注意</span> 服务器 10-14s 超时后关闭 WS 连接，CLI 必须在超时前响应所有 <code>control_request</code>。
+        </p>
+      </div>
+    </details>
+  </div>
+</section>
+
+<!-- 4. Message Protocol -->
+<section id="protocol">
+  <div class="container">
+    <div class="section-label">04 — Protocol</div>
+    <h2>消息协议</h2>
+
+    <h5 style="font-family:var(--mono);font-size:10px;letter-spacing:0.1em;text-transform:uppercase;color:var(--text-dim);margin:0 0 16px;">三种消息类型</h5>
+
+    <div class="arch-diagram">
+      <div class="arch-row" style="border:1px solid rgba(52,211,153,0.3);border-radius:4px;padding:12px 16px;margin:4px 0;background:rgba(52,211,153,0.03);">
+        <span class="arch-row-label" style="color:var(--green);background:rgba(52,211,153,0.08);">SDKMessage</span>
+        <span class="arch-val">type: <span style="color:var(--amber)">'user'</span> | <span style="color:var(--amber)">'assistant'</span> | <span style="color:var(--amber)">'result'</span> | <span style="color:var(--amber)">'system'</span></span>
+      </div>
+      <div style="padding:4px 16px;color:var(--text-dim);font-size:11px;">
+        常规会话消息。Bridge 只转发 <code>user</code>、<code>assistant</code> 和 <code>system:local_command</code>。
+      </div>
+
+      <div class="arch-divider"></div>
+
+      <div class="arch-row" style="border:1px solid rgba(96,165,250,0.3);border-radius:4px;padding:12px 16px;margin:4px 0;background:rgba(96,165,250,0.03);">
+        <span class="arch-row-label" style="color:var(--blue);background:rgba(96,165,250,0.08);">Control Request</span>
+        <span class="arch-val">subtype: <span style="color:var(--amber)">'initialize'</span> | <span style="color:var(--amber)">'interrupt'</span> | <span style="color:var(--amber)">'set_model'</span> | <span style="color:var(--amber)">'set_permission_mode'</span> | <span style="color:var(--amber)">'set_max_thinking_tokens'</span></span>
+      </div>
+      <div style="padding:4px 16px;color:var(--text-dim);font-size:11px;">
+        服务器发起的控制请求，CLI 必须 10-14s 内响应，否则服务器关闭 WS。
+      </div>
+
+      <div class="arch-divider"></div>
+
+      <div class="arch-row" style="border:1px solid rgba(167,139,250,0.3);border-radius:4px;padding:12px 16px;margin:4px 0;background:rgba(167,139,250,0.03);">
+        <span class="arch-row-label" style="color:var(--violet);background:rgba(167,139,250,0.08);">Control Response</span>
+        <span class="arch-val">subtype: <span style="color:var(--amber)">'success'</span> | <span style="color:var(--amber)">'error'</span> + <span style="color:var(--amber)">'request_id'</span></span>
+      </div>
+      <div style="padding:4px 16px;color:var(--text-dim);font-size:11px;">
+        CLI 对 Control Request 的应答。Outbound-only 模式会返回 error 拒绝可变操作。
+      </div>
+    </div>
+
+    <details>
+      <summary>SDKMessage 类型守卫</summary>
+      <div class="content">
+        <pre data-lang="typescript"><code><span class="kw">function</span> <span class="fn">isSDKMessage</span>(value: <span class="tp">unknown</span>): value is <span class="tp">SDKMessage</span> {
+  <span class="kw">return</span> value !== <span class="kw">null</span> &&
+         <span class="kw">typeof</span> value === <span class="str">'object'</span> &&
+         <span class="str">'type'</span> <span class="kw">in</span> value &&
+         <span class="kw">typeof</span> value.type === <span class="str">'string'</span>
+}
+
+<span class="cm">// Eligibility: 只有这些消息能上 Bridge</span>
+<span class="kw">function</span> <span class="fn">isEligibleBridgeMessage</span>(m: <span class="tp">Message</span>): <span class="tp">boolean</span> {
+  <span class="kw">if</span> ((m.type === <span class="str">'user'</span> <span class="op">||</span> m.type === <span class="str">'assistant'</span>) && m.isVirtual)
+    <span class="kw">return false</span>
+  <span class="kw">return</span> m.type === <span class="str">'user'</span> ||
+         m.type === <span class="str">'assistant'</span> ||
+         (m.type === <span class="str">'system'</span> && m.subtype === <span class="str">'local_command'</span>)
+}</code></pre>
+      </div>
+    </details>
+  </div>
+</section>
+
+<!-- 5. Ingress Routing -->
+<section id="ingress">
+  <div class="container">
+    <div class="section-label">05 — Ingress Routing</div>
+    <h2>消息路由</h2>
+
+    <pre data-lang="typescript"><code><span class="fn">handleIngressMessage</span>(data, recentPostedUUIDs, recentInboundUUIDs) {
+  <span class="kw">const</span> parsed = <span class="fn">jsonParse</span>(<span class="fn">normalizeControlMessageKeys</span>(data))
+
+  <span class="cm">// 1. Control response → 权限响应处理</span>
+  <span class="kw">if</span> (<span class="fn">isSDKControlResponse</span>(parsed)) {
+    onPermissionResponse?.(parsed)
+    <span class="kw">return</span>
+  }
+
+  <span class="cm">// 2. Control request → 服务器生命周期事件</span>
+  <span class="kw">if</span> (<span class="fn">isSDKControlRequest</span>(parsed)) {
+    onControlRequest?.(parsed)
+    <span class="kw">return</span>
+  }
+
+  <span class="cm">// 3. SDKMessage → 只能是 user 消息</span>
+  <span class="kw">if</span> (<span class="fn">isSDKMessage</span>(parsed) && parsed.type === <span class="str">'user'</span>) {
+    onInboundMessage?.(parsed)    <span class="cm">// fire-and-forget (附件解析可能是 async)</span>
+  }
+}</code></pre>
+
+    <div class="flow">
+      <div class="flow-step">WebSocket 消息到达</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">JSON 解析 + key 标准化</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">Type guard 分发</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step hl">对应 handler</div>
+    </div>
+  </div>
+</section>
+
+<!-- 6. Control Requests -->
+<section id="control">
+  <div class="container">
+    <div class="section-label">06 — Control Requests</div>
+    <h2>五种控制请求</h2>
+
+    <table>
+      <thead>
+        <tr><th>Subtype</th><th>触发方</th><th>作用</th><th>Outbound-only 行为</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>initialize</code></td>
+          <td>服务器</td>
+          <td>会话初始化握手 (返回 PID、可用模型列表)</td>
+          <td><span class="badge green">成功 (必须)</span></td>
+        </tr>
+        <tr>
+          <td><code>interrupt</code></td>
+          <td>远程用户</td>
+          <td>中断当前正在运行的 Agent</td>
+          <td><span class="badge rose">拒绝 (outbound-only)</span></td>
+        </tr>
+        <tr>
+          <td><code>set_model</code></td>
+          <td>远程用户</td>
+          <td>切换模型 (Sonnet → Opus 等)</td>
+          <td><span class="badge rose">拒绝</span></td>
+        </tr>
+        <tr>
+          <td><code>set_permission_mode</code></td>
+          <td>远程用户</td>
+          <td>切换权限模式 (auto / plan-and-act / ask)</td>
+          <td><span class="badge rose">拒绝</span></td>
+        </tr>
+        <tr>
+          <td><code>set_max_thinking_tokens</code></td>
+          <td>服务器</td>
+          <td>限制 thinking token 预算</td>
+          <td><span class="badge rose">拒绝</span></td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="card" style="margin-top:16px;border-left:2px solid var(--amber);">
+      <h4 style="color:var(--amber);">⏱ 10-14s 超时</h4>
+      <p style="font-size:13px;color:var(--text-dim);margin-top:4px;">
+        服务器发送 control_request 后 ~10-14s 无响应就关闭 WS 连接。所有 subtype 都必须立即响应，未知 subtype 也必须返回 error 而不是沉默。
+      </p>
+    </div>
+  </div>
+</section>
+
+<!-- 7. Auth & Security -->
+<section id="auth">
+  <div class="container">
+    <div class="section-label">07 — Auth & Security</div>
+    <h2>认证与安全模型</h2>
+
+    <div class="card-grid">
+      <div class="card">
+        <h4>OAuth claude.ai Token</h4>
+        <p>Bridge 使用 claude.ai 的 OAuth token 认证。排除 Bedrock/Vertex/Foundry/API Key/Console — 这些环境没有 CCR 需要的 OAuth token。</p>
+      </div>
+      <div class="card">
+        <h4>Work Secret</h4>
+        <p>额外的工作密钥，用于验证 Bridge 连接的工作身份。与 OAuth token 一起构成双重认证。</p>
+      </div>
+      <div class="card">
+        <h4>Trusted Device</h4>
+        <p>设备信任机制，允许已信任的设备跳过某些交互验证。类似 TOTP 或设备指纹。</p>
+      </div>
+      <div class="card">
+        <h4>Outbound-Only 模式</h4>
+        <p>CCR Mirror 模式是单向的 — 本地 session 推送到远程，但远程不能控制本地。outbound-only 模式下，所有控制请求返回 error。<code>initialize</code> 例外（必须成功否则服务器关闭连接）。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 8. Permission delegation -->
+<section id="permission">
+  <div class="container">
+    <div class="section-label">08 — Permission Delegation</div>
+    <h2>权限委托到本地 TUI</h2>
+    <p>远程用户触发工具调用时，权限审批不是由远程用户直接决定，而是<strong>路由回本地 TUI</strong>的权限弹窗。</p>
+
+    <div class="flow">
+      <div class="flow-step">Agent 请求工具调用</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">权限 check 返回 ask</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">Bridge 发送权限请求到服务器</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">服务器推送给 claude.ai 前端</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step hl">本地 TUI 弹窗让用户选择</span>
+    </div>
+
+    <div class="flow" style="margin-top:8px;">
+      <div class="flow-step">用户选择 allow/deny</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">Control Response 发回服务器</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">Agent 继续或拒绝</div>
+    </div>
+
+    <pre data-lang="typescript"><code><span class="cm">// 权限模式可远程设置</span>
+<span class="kw">case</span> <span class="str">'set_permission_mode'</span>:
+  <span class="kw">const</span> verdict = <span class="fn">onSetPermissionMode</span>(request.request.mode)
+  <span class="cm">// verdict 包含策略判断结果: ok=true/false + error msg</span>
+  <span class="cm">// 如果 no callback (daemon 上下文), 返回 error</span></code></pre>
+
+    <p style="font-size:12px;color:var(--text-dim);margin-top:8px;">
+      <span class="badge blue">安全设计</span> daemon 上下文不注册 <code>onSetPermissionMode</code> 回调 —— 守护进程没有终端 UI 无法弹窗，所以直接返回 error，避免"静默成功"的谎言。
+    </p>
+  </div>
+</section>
+
+<!-- 9. Dedup -->
+<section id="dedup">
+  <div class="container">
+    <div class="section-label">09 — Echo Dedup</div>
+    <h2>BoundedUUIDSet 去重环</h2>
+    <p>FIFO 有界集合，基于环形缓冲区。达到容量时淘汰最旧条目，内存占用恒定为 O(capacity)。</p>
+
+    <pre data-lang="typescript"><code><span class="kw">class</span> <span class="tp">BoundedUUIDSet</span> {
+  <span class="kw">private</span> <span class="pr">capacity</span>: <span class="tp">number</span>
+  <span class="kw">private</span> <span class="pr">ring</span>: (<span class="tp">string</span> | <span class="tp">undefined</span>)[]
+  <span class="kw">private</span> <span class="pr">set</span> = <span class="kw">new</span> <span class="tp">Set</span>&lt;<span class="tp">string</span>&gt;()
+  <span class="kw">private</span> <span class="pr">writeIdx</span> = <span class="num">0</span>
+
+  <span class="fn">add</span>(uuid: <span class="tp">string</span>): <span class="tp">void</span> {
+    <span class="kw">if</span> (<span class="kw">this</span>.<span class="pr">set</span>.<span class="fn">has</span>(uuid)) <span class="kw">return</span>
+    <span class="kw">const</span> evicted = <span class="kw">this</span>.<span class="pr">ring</span>[<span class="kw">this</span>.writeIdx]
+    <span class="kw">if</span> (evicted !== <span class="kw">undefined</span>) <span class="kw">this</span>.<span class="pr">set</span>.<span class="fn">delete</span>(evicted)
+    <span class="kw">this</span>.<span class="pr">ring</span>[<span class="kw">this</span>.writeIdx] = uuid
+    <span class="kw">this</span>.<span class="pr">set</span>.<span class="fn">add</span>(uuid)
+    <span class="kw">this</span>.writeIdx = (<span class="kw">this</span>.writeIdx + <span class="num">1</span>) % <span class="kw">this</span>.capacity
+  }
+}</code></pre>
+
+    <div class="arch-diagram">
+      <div class="arch-row">
+        <span class="arch-val" style="color:var(--text-dim);min-width:100px;">ring[0]</span>
+        <span class="arch-val" style="padding:4px 8px;border-radius:3px;background:rgba(225,29,72,0.1);color:var(--rose);border:1px solid rgba(225,29,72,0.3);">uuid_A ← writeIdx</span>
+      </div>
+      <div class="arch-row">
+        <span class="arch-val" style="color:var(--text-dim);min-width:100px;">ring[1]</span>
+        <span class="arch-val" style="padding:4px 8px;border-radius:3px;background:rgba(52,211,153,0.1);color:var(--green);border:1px solid rgba(52,211,153,0.3);">uuid_B</span>
+      </div>
+      <div class="arch-row">
+        <span class="arch-val" style="color:var(--text-dim);min-width:100px;">ring[2]</span>
+        <span class="arch-val" style="padding:4px 8px;border-radius:3px;background:rgba(96,165,250,0.1);color:var(--blue);border:1px solid rgba(96,165,250,0.3);">uuid_C</span>
+      </div>
+      <div class="arch-row">
+        <span class="arch-val" style="color:var(--text-dim);min-width:100px;">set</span>
+        <span class="arch-val" style="font-family:var(--mono);color:var(--text-dim);">O(1) has() 查找</span>
+      </div>
+      <div class="arch-divider"></div>
+      <div class="arch-row">
+        <span class="arch-val" style="color:var(--text-dim);font-style:italic;">add(uuid_D) → 淘汰 uuid_A, writeIdx 移到 ring[0], 插入 uuid_D</span>
+      </div>
+    </div>
+
+    <div class="card-grid" style="margin-top:16px;">
+      <div class="card">
+        <h4>两级去重</h4>
+        <p><strong>recentPostedUUIDs:</strong> 过滤我们发出去后被服务器回推的消息 (echoes)</p>
+        <p style="margin-top:8px;"><strong>recentInboundUUIDs:</strong> 防御性去重 —— 传输层重连后的历史回放重复</p>
+      </div>
+      <div class="card">
+        <h4>传输切换场景</h4>
+        <p>当 transport swap 后 SSE history replay，如果 seq-num 协商失败，BoundedUUIDSet 作为二级安全网捕获重复消息。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Patterns -->
+<section id="patterns-br">
+  <div class="container">
+    <div class="section-label">10 — Key Patterns</div>
+    <h2>最值得借鉴的设计</h2>
+
+    <div class="takeaways">
+      <div class="takeaway">
+        <div class="takeaway-num">1</div>
+        <div>
+          <h4>五级门控链</h4>
+          <p>编译门 → OAuth 订阅 → Scope 检查 → Organization UUID → GrowthBook Gate。每层都有独立的诊断错误信息，用户知道具体哪一步被挡住了。</p>
+        </div>
+      </div>
+      <div class="takeaway">
+        <div class="takeaway-num">2</div>
+        <div>
+          <h4>权限委托到本地</h4>
+          <p>远程触发的工具调用，权限审批路由回本地 TUI 弹窗。Remote 用户是"请求者"而非"决策者"，本地始终拥有最终决定权。</p>
+        </div>
+      </div>
+      <div class="takeaway">
+        <div class="takeaway-num">3</div>
+        <div>
+          <h4>Outbound-Only Mirror 模式</h4>
+          <p>CCR Mirror 是单向推送，所有控制请求返回 error。只有 <code>initialize</code> 必须成功 —— 因为服务器会杀不响应的连接。</p>
+        </div>
+      </div>
+      <div class="takeaway">
+        <div class="takeaway-num">4</div>
+        <div>
+          <h4>BoundedUUIDSet 环形去重</h4>
+          <p>FIFO 环形缓冲 + Set 索引，O(1) 有界内存。淘汰最旧条目保证内存恒定，是 echo 去重的经典模式。</p>
+        </div>
+      </div>
+      <div class="takeaway">
+        <div class="takeaway-num">5</div>
+        <div>
+          <h4>10-14s 控制请求超时</h4>
+          <p>服务器发送 control_request 后 10-14s 无响应就关闭 WS。强制所有 unknown subtype 返回 error 而不是沉默，防止服务端 hang。</p>
+        </div>
+      </div>
+      <div class="takeaway">
+        <div class="takeaway-num">6</div>
+        <div>
+          <h4>Error Honesty</h4>
+          <p>Daemon 上下文不注册权限回调 → 返回 error 而不是 false-success。"宁可显式失败，也不撒谎说成功了" —— 避免用户产生错误的信任。</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer style="padding:36px 0;text-align:center;">
+  <p style="font-family:var(--mono);font-size:10px;color:var(--text-dim);letter-spacing:0.08em;text-transform:uppercase;">
+    ◆ 源码: src/bridge/ (~350KB) · src/remote/ · src/services/api/ ◆ 2026-03-31
+  </p>
+</footer>
+
+<script>
+  document.querySelectorAll('.nav-link').forEach(link => {
+    link.addEventListener('click', e => {
+      e.preventDefault();
+      const target = document.querySelector(link.getAttribute('href'));
+      if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  });
+  const sections = document.querySelectorAll('section[id]');
+  const navLinks = document.querySelectorAll('.nav-link');
+  const observer = new IntersectionObserver(entries => {
+    entries.forEach(entry => {
+      if (entry.isIntersecting) {
+        navLinks.forEach(link => {
+          link.style.color = entry.target.id === link.getAttribute('href').slice(1) ? 'var(--rose)' : '';
+        });
+      }
+    });
+  }, { rootMargin: '-20% 0px -70% 0px' });
+  sections.forEach(s => observer.observe(s));
+</script>
+</body>
+</html>

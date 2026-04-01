@@ -1,0 +1,1091 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Agent 任务框架 — 源码分析</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&family=Instrument+Sans:wght@400;500;600;700&family=Instrument+Serif:wght@400&display=swap');
+
+  :root {
+    --bg: #070b0e;
+    --bg-card: #0d1319;
+    --bg-code: #091017;
+    --border: #1a2332;
+    --border-active: #2a6b4a;
+    --green: #34d399;
+    --green-dim: #1a5c3d;
+    --green-glow: rgba(52, 211, 153, 0.15);
+    --amber: #fbbf24;
+    --amber-dim: #78601c;
+    --text: #c8d6e5;
+    --text-dim: #5a6f80;
+    --text-bright: #e8f0f8;
+    --red: #f87171;
+    --blue: #60a5fa;
+    --mono: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', 'Consolas', monospace;
+    --serif: 'Instrument Serif', Georgia, 'Times New Roman', serif;
+    --sans: 'Instrument Sans', system-ui, sans-serif;
+    --tag: #1e3a2f;
+    --tag-text: #5eead4;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 15px;
+    line-height: 1.7;
+    letter-spacing: 0.01em;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* scanline overlay */
+  body::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.03) 2px,
+      rgba(0,0,0,0.03) 4px
+    );
+    pointer-events: none;
+    z-index: 9999;
+  }
+
+  /* grid background */
+  .grid-bg {
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(var(--border) 1px, transparent 1px),
+      linear-gradient(90deg, var(--border) 1px, transparent 1px);
+    background-size: 60px 60px;
+    opacity: 0.3;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    position: relative;
+    z-index: 1;
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 0 24px;
+  }
+
+  /* ===== HEADER ===== */
+  header {
+    padding: 60px 0 40px;
+    border-bottom: 1px solid var(--border);
+    position: relative;
+  }
+  header::after {
+    content: '';
+    position: absolute;
+    bottom: -1px;
+    left: 0;
+    width: 200px;
+    height: 1px;
+    background: var(--green);
+    box-shadow: 0 0 20px var(--green-glow);
+  }
+  .header-meta {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-dim);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    margin-bottom: 20px;
+    display: flex;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .header-meta span::before {
+    content: '◆ ';
+    color: var(--green-dim);
+  }
+  header h1 {
+    font-family: var(--serif);
+    font-size: clamp(2.4rem, 5vw, 3.6rem);
+    font-weight: 400;
+    color: var(--text-bright);
+    line-height: 1.15;
+    max-width: 700px;
+  }
+  header h1 em {
+    font-style: normal;
+    color: var(--green);
+    font-family: var(--serif);
+  }
+  .header-sub {
+    margin-top: 16px;
+    font-size: 16px;
+    color: var(--text-dim);
+    max-width: 600px;
+    line-height: 1.6;
+  }
+
+  /* ===== NAV ===== */
+  .nav-bar {
+    position: sticky;
+    top: 0;
+    background: rgba(7, 11, 14, 0.92);
+    backdrop-filter: blur(12px);
+    z-index: 100;
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+  }
+  .nav-bar .container {
+    display: flex;
+    overflow-x: auto;
+    gap: 4px;
+    padding: 8px 0;
+    scrollbar-width: none;
+  }
+  .nav-bar .container::-webkit-scrollbar { display: none; }
+  .nav-link {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    text-decoration: none;
+    padding: 8px 14px;
+    border-radius: 4px;
+    white-space: nowrap;
+    transition: all 0.2s ease;
+  }
+  .nav-link:hover {
+    color: var(--green);
+    background: var(--green-glow);
+  }
+
+  /* ===== SECTIONS ===== */
+  section {
+    padding: 48px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  section:last-child { border-bottom: none; }
+
+  .section-label {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--green-dim);
+    margin-bottom: 8px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .section-label::before {
+    content: '';
+    width: 8px;
+    height: 1px;
+    background: var(--green-dim);
+  }
+  section h2 {
+    font-family: var(--serif);
+    font-size: clamp(1.6rem, 3vw, 2.2rem);
+    font-weight: 400;
+    color: var(--text-bright);
+    line-height: 1.2;
+    margin-bottom: 16px;
+  }
+  section p {
+    color: var(--text);
+    margin-bottom: 12px;
+  }
+
+  /* ===== CODE BLOCKS ===== */
+  pre {
+    background: var(--bg-code);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 20px 24px;
+    overflow-x: auto;
+    margin: 20px 0;
+    font-family: var(--mono);
+    font-size: 12.5px;
+    line-height: 1.8;
+    position: relative;
+  }
+  pre::before {
+    content: attr(data-lang);
+    position: absolute;
+    top: 8px;
+    right: 14px;
+    font-family: var(--mono);
+    font-size: 9px;
+    color: var(--text-dim);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+
+  code {
+    font-family: var(--mono);
+    font-size: 0.88em;
+    background: var(--bg-code);
+    padding: 2px 7px;
+    border-radius: 3px;
+    border: 1px solid var(--border);
+    color: var(--amber);
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    color: inherit;
+  }
+
+  /* syntax colors */
+  .kw { color: #c084fc; }
+  .fn { color: #67e8f9; }
+  .str { color: var(--amber); }
+  .cm { color: #3d5266; font-style: italic; }
+  .num { color: var(--green); }
+  .tp { color: #f0abfc; }
+  .op { color: var(--text-dim); }
+  .pr { color: var(--amber); }
+
+  /* ===== TYPE DEFINITIONS ===== */
+  .type-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    gap: 16px;
+    margin: 20px 0;
+  }
+  .type-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 20px 24px;
+    position: relative;
+    transition: border-color 0.3s ease;
+  }
+  .type-card:hover { border-color: var(--border-active); }
+  .type-card h4 {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--green);
+    margin-bottom: 12px;
+    letter-spacing: 0.05em;
+  }
+
+  /* ===== TABLES ===== */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    font-size: 13.5px;
+  }
+  th, td {
+    text-align: left;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+  }
+  th {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    font-weight: 500;
+    background: var(--bg-card);
+  }
+  td { font-size: 13.5px; }
+  td code {
+    font-size: 11px;
+  }
+  tr:hover td { background: rgba(52,211,153,0.03); }
+
+  /* ===== FLOW DIAGRAM ===== */
+  .flow {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 20px 0;
+    padding: 24px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+  .flow-step {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--text-bright);
+    background: var(--bg);
+    border: 1px solid var(--border);
+    padding: 10px 16px;
+    border-radius: 4px;
+    white-space: nowrap;
+    position: relative;
+  }
+  .flow-arrow {
+    color: var(--green-dim);
+    font-family: var(--mono);
+    font-size: 14px;
+  }
+  .flow-step.highlight {
+    border-color: var(--green);
+    background: var(--green-glow);
+    color: var(--green);
+  }
+
+  /* ===== EXPANDABLE ===== */
+  details {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    margin: 12px 0;
+    background: var(--bg-card);
+    transition: border-color 0.3s ease;
+  }
+  details[open] { border-color: var(--border-active); }
+  summary {
+    padding: 16px 24px;
+    cursor: pointer;
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--text);
+    font-weight: 500;
+    user-select: none;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    transition: color 0.2s ease;
+  }
+  summary:hover { color: var(--green); }
+  summary::before {
+    content: '▸';
+    color: var(--text-dim);
+    display: inline-block;
+    transition: transform 0.2s ease;
+  }
+  details[open] summary::before {
+    transform: rotate(90deg);
+    color: var(--green);
+  }
+  details .content {
+    padding: 0 24px 20px;
+  }
+
+  /* ===== TAGS ===== */
+  .tag {
+    display: inline-block;
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.06em;
+    padding: 3px 10px;
+    border-radius: 3px;
+    background: var(--tag);
+    color: var(--tag-text);
+    border: 1px solid rgba(94, 234, 212, 0.15);
+  }
+  .tag.amber {
+    background: #2d2410;
+    color: var(--amber);
+    border-color: rgba(251, 191, 36, 0.15);
+  }
+
+  /* ===== KEY TAKEAWAYS ===== */
+  .takeaways {
+    display: grid;
+    gap: 12px;
+    margin: 20px 0;
+  }
+  .takeaway {
+    display: grid;
+    grid-template-columns: 40px 1fr;
+    gap: 16px;
+    align-items: start;
+    padding: 20px 24px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    border-left: 2px solid var(--green);
+    transition: all 0.3s ease;
+  }
+  .takeaway:hover {
+    border-left-color: var(--amber);
+    background: rgba(13, 19, 25, 0.9);
+  }
+  .takeaway-num {
+    font-family: var(--serif);
+    font-size: 28px;
+    color: var(--green-dim);
+    line-height: 1;
+    text-align: center;
+  }
+  .takeaway h4 {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-bright);
+    margin-bottom: 6px;
+  }
+  .takeaway p {
+    font-size: 13px;
+    color: var(--text-dim);
+    margin: 0;
+    line-height: 1.6;
+  }
+
+  /* ===== DIAGRAM: ARCHITECTURE ===== */
+  .arch-diagram {
+    padding: 32px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    margin: 20px 0;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 2;
+    overflow-x: auto;
+  }
+  .arch-layer {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 16px;
+    border: 1px solid;
+    border-radius: 4px;
+    margin: 4px 0;
+  }
+  .arch-layer.l1 { border-color: var(--green-dim); background: rgba(52,211,153,0.05); }
+  .arch-layer.l2 { border-color: var(--amber-dim); background: rgba(251,191,36,0.03); }
+  .arch-layer.l3 { border-color: #3d3d5c; background: rgba(96,165,250,0.03); border-color: #2a3050; }
+  .arch-label {
+    min-width: 160px;
+    font-weight: 600;
+  }
+  .arch-detail { color: var(--text-dim); }
+
+  /* ===== RESPONSIVE ===== */
+  @media (max-width: 768px) {
+    .container { padding: 0 16px; }
+    header { padding: 32px 0 24px; }
+    header h1 { font-size: 1.8rem; }
+    section { padding: 32px 0; }
+    .flow { padding: 16px; }
+    pre { padding: 16px; font-size: 11px; }
+    .type-grid { grid-template-columns: 1fr; }
+    .takeaway { grid-template-columns: 32px 1fr; padding: 16px; }
+    .takeaway-num { font-size: 22px; }
+    table { display: block; overflow-x: auto; }
+  }
+
+  /* ===== LIFECYCLE VISUALIZATION ===== */
+  .lifecycle {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 20px 0;
+    font-family: var(--mono);
+    font-size: 12px;
+    background: var(--bg-code);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 20px 24px;
+    overflow-x: auto;
+  }
+  .lc-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 4px 0;
+  }
+  .lc-phase {
+    min-width: 120px;
+    color: var(--text-dim);
+    text-align: right;
+  }
+  .lc-bar {
+    flex: 1;
+    max-width: 400px;
+    height: 20px;
+    border-radius: 3px;
+    position: relative;
+  }
+  .lc-bar-text {
+    position: absolute;
+    right: 8px;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 10px;
+    color: rgba(0,0,0,0.6);
+    font-weight: 500;
+  }
+</style>
+</head>
+<body>
+<div class="grid-bg"></div>
+
+<nav class="nav-bar">
+  <div class="container" style="max-width:1100px;padding:0 24px;">
+    <a href="#model" class="nav-link">数据模型</a>
+    <a href="#id" class="nav-link">Task ID</a>
+    <a href="#framework" class="nav-link">框架 API</a>
+    <a href="#output" class="nav-link">输出系统</a>
+    <a href="#drain" class="nav-link">Drain Loop</a>
+    <a href="#delta" class="nav-link">增量通知</a>
+    <a href="#lifecycle" class="nav-link">生命周期</a>
+    <a href="#patterns" class="nav-link">模式总结</a>
+  </div>
+</nav>
+
+<header>
+  <div class="container">
+    <div class="header-meta">
+      <span>src/utils/task/</span>
+      <span>src/tasks/</span>
+      <span>src/Task.ts</span>
+    </div>
+    <h1>Agent <em>任务框架</em></h1>
+    <p class="header-sub">统一生命周期、输出溢出、增量通知——一个 CLI 里管理异步工作流的完整架构。</p>
+  </div>
+</header>
+
+<!-- ============================================ -->
+<!-- 1. 核心数据模型 -->
+<!-- ============================================ -->
+<section id="model">
+  <div class="container">
+    <div class="section-label">01 — Data Model</div>
+    <h2>核心数据模型</h2>
+    <p>所有任务类型共享一个 <code>TaskStateBase</code> 接口，通过判别字段 <code>type</code> 区分为 7 种具体任务。</p>
+
+    <div class="type-card" style="margin-bottom:16px;">
+      <h4>TaskType 判别联合</h4>
+      <pre data-lang="typescript"><code><span class="kw">type</span> <span class="tp">TaskType</span> =
+  | <span class="str">'local_bash'</span>          <span class="cm">// 本地 shell 命令</span>
+  | <span class="str">'local_agent'</span>         <span class="cm">// 进程内 Agent（子 session）</span>
+  | <span class="str">'remote_agent'</span>        <span class="cm">// 远程 Agent (CCR)</span>
+  | <span class="str">'in_process_teammate'</span> <span class="cm">// 进程内队友 (swarm)</span>
+  | <span class="str">'local_workflow'</span>      <span class="cm">// 工作流脚本</span>
+  | <span class="str">'monitor_mcp'</span>         <span class="cm">// MCP 监控</span>
+  | <span class="str">'dream'</span>               <span class="cm">// 后台内存整理</span>
+
+<span class="kw">type</span> <span class="tp">TaskStatus</span> =
+  | <span class="str">'pending'</span>
+  | <span class="str">'running'</span>
+  | <span class="str">'completed'</span>
+  | <span class="str">'failed'</span>
+  | <span class="str">'killed'</span></code></pre>
+    </div>
+
+    <div class="type-card">
+      <h4>TaskStateBase — 公共基座</h4>
+      <pre data-lang="typescript"><code><span class="kw">type</span> <span class="tp">TaskStateBase</span> = {
+  <span class="pr">id</span>: <span class="tp">string</span>              <span class="cm">// e.g. "a3k8x2m1"</span>
+  <span class="pr">type</span>: <span class="tp">TaskType</span>
+  <span class="pr">status</span>: <span class="tp">TaskStatus</span>
+  <span class="pr">description</span>: <span class="tp">string</span>
+  <span class="pr">toolUseId</span>?: <span class="tp">string</span>      <span class="cm">// 触发此任务的工具调用 ID</span>
+  <span class="pr">startTime</span>: <span class="tp">number</span>
+  <span class="pr">endTime</span>?: <span class="tp">number</span>
+  <span class="pr">totalPausedMs</span>?: <span class="tp">number</span>
+  <span class="pr">outputFile</span>: <span class="tp">string</span>      <span class="cm">// 输出文件路径</span>
+  <span class="pr">outputOffset</span>: <span class="tp">number</span>   <span class="cm">// 已消费的字节偏移</span>
+  <span class="pr">notified</span>: <span class="tp">boolean</span>      <span class="cm">// 是否已通知父级</span>
+}</code></pre>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th>Type</th>
+          <th>ID Prefix</th>
+          <th>Execution</th>
+          <th>典型场景</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>local_bash</code></td>
+          <td><span class="tag">b</span></td>
+          <td>子进程</td>
+          <td>Shell 命令</td>
+        </tr>
+        <tr>
+          <td><code>local_agent</code></td>
+          <td><span class="tag">a</span></td>
+          <td>Forked Agent</td>
+          <td>/agent 子 agent</td>
+        </tr>
+        <tr>
+          <td><code>remote_agent</code></td>
+          <td><span class="tag">r</span></td>
+          <td>远程 CCR</td>
+          <td>远程会话</td>
+        </tr>
+        <tr>
+          <td><code>in_process_teammate</code></td>
+          <td><span class="tag">t</span></td>
+          <td>同进程</td>
+          <td>Swarm 协作</td>
+        </tr>
+        <tr>
+          <td><code>dream</code></td>
+          <td><span class="tag">d</span></td>
+          <td>Forked Agent</td>
+          <td>后台记忆合并</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ============================================ -->
+<!-- 2. Task ID 生成 -->
+<!-- ============================================ -->
+<section id="id">
+  <div class="container">
+    <div class="section-label">02 — Identification</div>
+    <h2>Task ID 生成</h2>
+    <p>前缀 + 8 个随机字符，来自安全的随机字节。36<sup>8</sup> ≈ <strong>2.8 万亿</strong> 种组合。</p>
+
+    <pre data-lang="typescript"><code><span class="kw">const</span> <span class="pr">TASK_ID_ALPHABET</span> = <span class="str">'0123456789abcdefghijklmnopqrstuvwxyz'</span>
+
+<span class="kw">function</span> <span class="fn">generateTaskId</span>(type: <span class="tp">TaskType</span>): <span class="tp">string</span> {
+  <span class="kw">const</span> prefix = <span class="tp">TASK_ID_PREFIXES</span>[type] ?? <span class="str">'x'</span>
+  <span class="kw">const</span> bytes = <span class="fn">randomBytes</span>(<span class="num">8</span>)       <span class="cm">// 加密安全的随机源</span>
+  <span class="kw">let</span> id = prefix
+  <span class="kw">for</span> (<span class="kw">let</span> i = <span class="num">0</span>; i &lt; <span class="num">8</span>; i++) {
+    id += TASK_ID_ALPHABET[bytes[i] <span class="op">%</span> TASK_ID_ALPHABET.length]
+  }
+  <span class="kw">return</span> id
+}</code></pre>
+
+    <div class="flow">
+      <div class="flow-step"><span class="tag">a</span> <code>a3k8x2m1</code></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step"><span class="tag amber">b</span> <code>b7n4pq9w</code></div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step"><span class="tag">t</span> <code>t0f5r3x8</code></div>
+    </div>
+
+    <p style="color:var(--text-dim);font-size:13px;">安全考量: 排除大写字母，避免大小写不敏感环境的暴力猜测攻击。</p>
+  </div>
+</section>
+
+<!-- ============================================ -->
+<!-- 3. 框架 API -->
+<!-- ============================================ -->
+<section id="framework">
+  <div class="container">
+    <div class="section-label">03 — Framework API</div>
+    <h2>四个核心函数</h2>
+    <p>框架提供四个核心 API，管理任务从注册到回收的完整生命周期。</p>
+
+    <div class="type-grid">
+      <div class="type-card">
+        <h4>registerTask</h4>
+        <p style="font-size:13px;color:var(--text-dim)">注册新任务到 <code>AppState.tasks</code>，同时保留 UI 持有的状态（如 <code>retain</code>, <code>messages</code>），发送 <code>task_started</code> SDK 事件。</p>
+      </div>
+      <div class="type-card">
+        <h4>updateTaskState</h4>
+        <p style="font-size:13px;color:var(--text-dim)">不可变更新。若 updater 返回同一引用则跳过，避免 <code>Object.is</code> 触发不必要的 re-render。</p>
+      </div>
+      <div class="type-card">
+        <h4>evictTerminalTask</h4>
+        <p style="font-size:13px;color:var(--text-dim)">踢出 terminal 且 <code>notified=true</code> 的任务，释放内存。带 panel grace period (30s) 保护。</p>
+      </div>
+      <div class="type-card">
+        <h4>pollTasks</h4>
+        <p style="font-size:13px;color:var(--text-dim)">每轮轮询: 生成 delta、应用 offset patch、驱逐终态任务、发送通知。</p>
+      </div>
+    </div>
+
+    <pre data-lang="typescript"><code><span class="cm">// 不可变更新的核心模式</span>
+<span class="kw">function</span> <span class="fn">updateTaskState</span>&lt;T<span class="kw"> extends</span> <span class="tp">TaskState</span>&gt;(
+  taskId: <span class="tp">string</span>,
+  setAppState: <span class="tp">SetAppState</span>,
+  updater: (task: T) => T
+): <span class="tp">void</span> {
+  setAppState(prev <span class="op">=&gt;</span> {
+    <span class="kw">const</span> task = prev.tasks?.[taskId] <span class="kw">as</span> T <span class="op">|</span> <span class="tp">undefined</span>
+    <span class="kw">if</span> (<span class="op">!</span>task) <span class="kw">return</span> prev
+    <span class="kw">const</span> updated = <span class="fn">updater</span>(task)
+    <span class="kw">if</span> (updated <span class="op">===</span> task) <span class="kw">return</span> prev   <span class="cm">// Object.is 短路</span>
+    <span class="kw">return</span> {
+      ...prev,
+      tasks: { ...prev.tasks, [taskId]: updated }
+    }
+  })
+}</code></pre>
+  </div>
+</section>
+
+<!-- ============================================ -->
+<!-- 4. 输出两级设计 -->
+<!-- ============================================ -->
+<section id="output">
+  <div class="container">
+    <div class="section-label">04 — Output Architecture</div>
+    <h2>两级输出: 内存 → 磁盘</h2>
+
+    <table>
+      <thead>
+        <tr>
+          <th>维度</th>
+          <th>File Mode (Bash)</th>
+          <th>Pipe Mode (Hooks)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>数据流</td>
+          <td>直写文件 fd，不进 JS</td>
+          <td>先进内存，溢出到磁盘</td>
+        </tr>
+        <tr>
+          <td>内存占用</td>
+          <td>零（无 JS 缓冲）</td>
+          <td>~8MB buffer + disk spill</td>
+        </tr>
+        <tr>
+          <td>进度获取</td>
+          <td>React 每秒轮询 tail</td>
+          <td>实时写入回调</td>
+        </tr>
+        <tr>
+          <td>Stderr</td>
+          <td>[stderr] 前缀合并入文件</td>
+          <td>独立 buffer</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <pre data-lang="typescript"><code><span class="cm">// TaskOutput 的两种写路径</span>
+<span class="kw">writeStdout</span>(data: <span class="tp">string</span>): <span class="tp">void</span> {
+  <span class="kw">this</span>.<span class="fn">#writeBuffered</span>(data, <span class="kw">false</span>)    <span class="cm">// 仅 pipe mode</span>
+}
+
+<span class="fn">#writeBuffered</span>(data: <span class="tp">string</span>, isStderr: <span class="tp">boolean</span>): <span class="tp">void</span> {
+  <span class="kw">this</span>.<span class="pr">#totalBytes</span> <span class="op">+=</span> data.length
+  <span class="kw">this</span>.<span class="fn">#updateProgress</span>(data)
+
+  <span class="cm">// 已溢出 → 直接追加到磁盘</span>
+  <span class="kw">if</span> (<span class="kw">this</span>.<span class="pr">#disk</span>) {
+    <span class="kw">this</span>.<span class="pr">#disk</span>.<span class="fn">append</span>(<span class="op">...</span>)
+    <span class="kw">return</span>
+  }
+
+  <span class="cm">// 检查本次 chunk 是否会超过内存限制</span>
+  <span class="kw">const</span> totalMem = ...
+  <span class="kw">if</span> (totalMem <span class="op">&gt;</span> <span class="kw">this</span>.<span class="pr">#maxMemory</span>) {
+    <span class="kw">this</span>.<span class="fn">#spillToDisk</span>(...)
+    <span class="kw">return</span>
+  }
+
+  <span class="cm">// 正常写入内存 buffer</span>
+}</code></pre>
+  </div>
+</section>
+
+<!-- ============================================ -->
+<!-- 5. Flat Queue Drain Loop -->
+<!-- ============================================ -->
+<section id="drain">
+  <div class="container">
+    <div class="section-label">05 — GC-Friendly Disk Writes</div>
+    <h2>Flat Queue Drain Loop</h2>
+    <p>用 flat array + 单次 drain loop 替代链式 <code>.then()</code>。每个 chunk 写完立即 GC，比 Promise 链节省 10x+ 内存。</p>
+
+    <pre data-lang="typescript"><code><span class="cm">// DiskTaskOutput — 核心写模式</span>
+<span class="kw">class</span> <span class="tp">DiskTaskOutput</span> {
+  <span class="pr">#queue</span>: <span class="tp">string</span>[] = []
+  <span class="pr">#fileHandle</span>: <span class="tp">FileHandle</span> <span class="op">|</span> <span class="tp">null</span> = <span class="kw">null</span>
+  <span class="pr">#bytesWritten</span> = <span class="num">0</span>
+
+  <span class="fn">append</span>(content: <span class="tp">string</span>): <span class="tp">void</span> {
+    <span class="kw">if</span> (<span class="kw">this</span>.<span class="pr">#capped</span>) <span class="kw">return</span>
+    <span class="kw">this</span>.<span class="pr">#queue</span>.<span class="fn">push</span>(content)
+    <span class="kw">if</span> (<span class="op">!</span><span class="kw">this</span>.<span class="pr">#flushPromise</span>) {
+      <span class="kw">this</span>.<span class="pr">#flushPromise</span> = <span class="kw">new</span> <span class="tp">Promise</span>(<span class="fn">resolve</span> <span class="op">=&gt;</span> {...})
+      <span class="kw">void</span> <span class="fn">track</span>(<span class="kw">this</span>.<span class="pr">#drain</span>())    <span class="cm">// 启动 drain</span>
+    }
+  }
+
+  <span class="fn">#queueToBuffers</span>(): <span class="tp">Buffer</span> {
+    <span class="kw">const</span> queue = <span class="kw">this</span>.<span class="pr">#queue</span>.<span class="fn">splice</span>(<span class="num">0</span>, <span class="kw">this</span>.<span class="pr">#queue</span>.length) <span class="cm">// 原地清空!</span>
+    <span class="kw">const</span> buffer = Buffer.<span class="fn">allocUnsafe</span>(...)
+    <span class="kw">for</span> (<span class="kw">const</span> str <span class="kw">of</span> queue) buffer.<span class="fn">write</span>(str, ...)
+    <span class="kw">return</span> buffer
+  }
+}</code></pre>
+
+    <div class="flow">
+      <div class="flow-step">append()</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">push to queue</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step highlight">splice(0,n) 清空</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">write(Buffer)</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step highlight">GC 立即回收</div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================ -->
+<!-- 6. 增量通知 -->
+<!-- ============================================ -->
+<section id="delta">
+  <div class="container">
+    <div class="section-label">06 — Incremental Notification</div>
+    <h2>Delta 增量通知</h2>
+    <p>每个维护一个 <code>outputOffset</code>，只读新字节推给父 agent。</p>
+
+    <pre data-lang="typescript"><code><span class="cm">// 只读增量: 从上次 offset 开始读取</span>
+<span class="kw">async function</span> <span class="fn">getTaskOutputDelta</span>(
+  taskId: <span class="tp">string</span>,
+  fromOffset: <span class="tp">number</span>,
+  maxBytes: <span class="tp">number</span> = <span class="num">8</span> * <span class="num">1024</span> * <span class="num">1024</span>
+): <span class="tp">Promise</span>&lt;{ content: <span class="tp">string</span>; newOffset: <span class="tp">number</span> }&gt; {
+  <span class="kw">const</span> result = <span class="kw">await</span> <span class="fn">readFileRange</span>(<span class="fn">getTaskOutputPath</span>(taskId), fromOffset, maxBytes)
+  <span class="kw">return</span> {
+    content: result.content,
+    newOffset: fromOffset + result.bytesRead   <span class="cm">// 下次从此处继续</span>
+  }
+}</code></pre>
+
+    <div class="arch-diagram">
+      <div class="arch-layer l1">
+        <span class="arch-label" style="color:var(--green)">generateTaskAttachments</span>
+        <span class="arch-detail">遍历 tasks, 读取 delta → { content, newOffset }</span>
+      </div>
+      <div style="text-align:center;color:var(--text-dim);margin:4px 0;">│</div>
+      <div class="arch-layer l2">
+        <span class="arch-label" style="color:var(--amber)">applyTaskOffsetsAndEvictions</span>
+        <span class="arch-detail">对最新 state 打补丁, 驱逐终态</span>
+      </div>
+      <div style="text-align:center;color:var(--text-dim);margin:4px 0;">│</div>
+      <div class="arch-layer l3">
+        <span class="arch-label" style="color:var(--blue)">pollTasks (1s interval)</span>
+        <span class="arch-detail">统一轮询 → 生成 TaskAttachment 通知</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================ -->
+<!-- 7. TOCTOU 安全 -->
+<!-- ============================================ -->
+<section id="toctou" style="border-bottom: none;">
+  <div class="container">
+    <div class="section-label">07 — TOCTOU Safety</div>
+    <h2>异步安全: 双重检查</h2>
+    <p><code>applyTaskOffsetsAndEvictions</code> 在 <code>await</code> 后重新检查状态，防止异步期间任务状态已变导致 zombify。</p>
+
+    <pre data-lang="typescript"><code><span class="cm">// TOCTOU 安全: await 后验证最新状态</span>
+<span class="kw">for</span> (<span class="kw">const</span> id <span class="kw">of</span> offsetIds) {
+  <span class="kw">const</span> fresh = newTasks[id]
+  <span class="kw">if</span> (fresh?.status <span class="op">===</span> <span class="str">'running'</span>) {  <span class="cm">// 重查!</span>
+    newTasks[id] = { ...fresh, outputOffset: updatedTaskOffsets[id] }
+  }
+}
+<span class="kw">for</span> (<span class="kw">const</span> id <span class="kw">of</span> evictedTaskIds) {
+  <span class="kw">const</span> fresh = newTasks[id]
+  <span class="kw">if</span> (<span class="op">!</span>fresh <span class="op">||</span> <span class="op">!</span><span class="fn">isTerminalTaskStatus</span>(fresh.status) <span class="op">||</span> <span class="op">!</span>fresh.notified) {
+    <span class="kw">continue</span>                          <span class="cm">// 已变就不删</span>
+  }</code></pre>
+  </div>
+</section>
+
+<!-- ============================================ -->
+<!-- 8. LocalAgentTask 生命周期 -->
+<!-- ============================================ -->
+<section id="lifecycle">
+  <div class="container">
+    <div class="section-label">08 — Lifecycle</div>
+    <h2>LocalAgentTask 生命周期</h2>
+
+    <div class="arch-diagram">
+      <div class="arch-layer l1" style="margin-bottom:8px;">
+        <span class="arch-label" style="color:var(--green)">① Spawn</span>
+      </div>
+      <div style="padding:4px 16px;color:var(--text-dim);font-size:12px;">
+        AgentTool.call() → resolve subagent_type → check MCP requirements → registerAsyncAgent() → createSubagentContext() → runAsyncAgentLifecycle()
+      </div>
+
+      <div class="arch-layer l2" style="margin:12px 0 8px;">
+        <span class="arch-label" style="color:var(--amber)">② Running</span>
+      </div>
+      <div style="padding:4px 16px;color:var(--text-dim);font-size:12px;">
+        emitToolActivity() · updateProgress() · sendMessageToAgent() · registerAgentForeground()
+      </div>
+
+      <div class="arch-layer l3" style="margin:12px 0 8px;border-color:#3d3d5c;">
+        <span class="arch-label" style="color:var(--blue)">③ Terminal</span>
+      </div>
+      <div style="padding:4px 16px;color:var(--text-dim);font-size:12px;">
+        completeAgentTask() / failAgentTask() / killAsyncAgent() → evictTerminalTask() → evictTaskOutput()
+      </div>
+    </div>
+
+    <details>
+      <summary>ToolActivity 追踪</summary>
+      <div class="content">
+        <p style="font-size:13px;color:var(--text-dim)">每个 tool call 被记录，用于 TUI 状态显示。</p>
+        <pre data-lang="typescript"><code><span class="kw">type</span> <span class="tp">ToolActivity</span> = {
+  <span class="pr">toolName</span>: <span class="tp">string</span>
+  <span class="pr">input</span>: <span class="tp">Record</span>&lt;<span class="tp">string</span>, <span class="tp">unknown</span>&gt;
+  <span class="pr">timestamp</span>: <span class="tp">number</span>
+}
+
+<span class="kw">function</span> <span class="fn">emitToolActivity</span>(
+  taskId: <span class="tp">string</span>,
+  agentId: <span class="tp">AgentId</span>,
+  toolName: <span class="tp">string</span>,
+  input: <span class="tp">Record</span>&lt;<span class="tp">string</span>, <span class="tp">unknown</span>&gt;
+): <span class="tp">void</span></code></pre>
+      </div>
+    </details>
+
+    <details>
+      <summary>Foreground/Background 切换</summary>
+      <div class="content">
+        <pre data-lang="typescript"><code><span class="kw">function</span> <span class="fn">registerAgentForeground</span>(
+  taskId: <span class="tp">string</span>,
+  setAppState: <span class="tp">SetAppState</span>
+): <span class="tp">void</span> {
+  <span class="cm">// 设置 isBackgrounded = false</span>
+  <span class="cm">// UI 从后台面板切换到主视图</span>
+  <span class="cm">// 保留 diskLoaded, messages, pendingMessages</span>
+}</code></pre>
+        <p style="font-size:13px;color:var(--text-dim)">前台任务不在 background tasks indicator 中显示。resume 时保留 UI 持有的 <code>retain</code> 标志以维持面板排序稳定。</p>
+      </div>
+    </details>
+  </div>
+</section>
+
+<!-- ============================================ -->
+<!-- 9. 通知机制 -->
+<!-- ============================================ -->
+<section id="notifications">
+  <div class="container">
+    <div class="section-label">09 — Notifications</div>
+    <h2>任务通知管线</h2>
+
+    <div class="flow">
+      <div class="flow-step highlight">任务完成</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">enqueuePendingNotification</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">消息注入 next turn</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step highlight">SDK 事件推送</div>
+    </div>
+
+    <pre data-lang="typescript"><code><span class="cm">// 通知消息格式 (XML tags)</span>
+<span class="op">&lt;</span>TASK_NOTIFICATION<span class="op">&gt;</span>
+  <span class="op">&lt;</span>TASK_ID<span class="op">&gt;</span>a3k8x2m1<span class="op">&lt;/</span>TASK_ID<span class="op">&gt;</span>
+  <span class="op">&lt;</span>TOOL_USE_ID<span class="op">&gt;</span>tu_abc123<span class="op">&lt;/</span>TOOL_USE_ID<span class="op">&gt;</span>
+  <span class="op">&lt;</span>TASK_TYPE<span class="op">&gt;</span>local_agent<span class="op">&lt;/</span>TASK_TYPE<span class="op">&gt;</span>
+  <span class="op">&lt;</span>OUTPUT_FILE<span class="op">&gt;</span>/tmp/.../tasks/a3k8x2m1.output<span class="op">&lt;/</span>OUTPUT_FILE<span class="op">&gt;</span>
+  <span class="op">&lt;</span>STATUS<span class="op">&gt;</span>completed<span class="op">&lt;/</span>STATUS<span class="op">&gt;</span>
+  <span class="op">&lt;</span>SUMMARY<span class="op">&gt;</span>Task "refactor auth" completed successfully<span class="op">&lt;/</span>SUMMARY<span class="op">&gt;</span>
+<span class="op">&lt;/</span>TASK_NOTIFICATION<span class="op">&gt;</span></code></pre>
+  </div>
+</section>
+
+<!-- ============================================ -->
+<!-- 10. 模式总结 -->
+<!-- ============================================ -->
+<section id="patterns">
+  <div class="container">
+    <div class="section-label">10 — Key Patterns</div>
+    <h2>最值得借鉴的 6 个模式</h2>
+
+    <div class="takeaways">
+      <div class="takeaway">
+        <div class="takeaway-num">1</div>
+        <div>
+          <h4>统一任务注册表</h4>
+          <p>所有任务类型共享 <code>TaskStateBase</code>，通过 <code>type</code> 判别联合。配合不可变更新 + 增量通知，适用于任何异步工作流管理。</p>
+        </div>
+      </div>
+      <div class="takeaway">
+        <div class="takeaway-num">2</div>
+        <div>
+          <h4>输出两级设计</h4>
+          <p>小输出走内存直接返回，大输出落盘增量读取。用 <code>readFileRange(0, maxBytes)</code> 控制读取上限，不加载完整文件。</p>
+        </div>
+      </div>
+      <div class="takeaway">
+        <div class="takeaway-num">3</div>
+        <div>
+          <h4>Flat Queue Drain Loop</h4>
+          <p>高频异步写入时，flat array + 单次 drain + <code>splice(0,n)</code> 原地清空，让 GC 立即回收，比 Promise 链省 10x+ 内存。</p>
+        </div>
+      </div>
+      <div class="takeaway">
+        <div class="takeaway-num">4</div>
+        <div>
+          <h4>TOCTOU 安全 Patch</h4>
+          <p>所有 <code>await</code> 后的状态操作都应重新验证当前状态，不做时间假设。防止异步期间状态已变导致 zombify。</p>
+        </div>
+      </div>
+      <div class="takeaway">
+        <div class="takeaway-num">5</div>
+        <div>
+          <h4>O_NOFOLLOW 沙箱安全</h4>
+          <p>打开文件时用 <code>O_NOFOLLOW | O_EXCL</code> 防止 symlink 攻击。沙箱内进程无法通过 symlink 写入任意文件。</p>
+        </div>
+      </div>
+      <div class="takeaway">
+        <div class="takeaway-num">6</div>
+        <div>
+          <h4>增量偏移 + Delta 读取</h4>
+          <p>每个任务维护 <code>outputOffset</code>，只读新字节推给消费者。适用于日志、进度、流式输出的高效消费模式。</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer style="padding:40px 0;border-top:1px solid var(--border);text-align:center;">
+  <p style="font-family:var(--mono);font-size:10px;color:var(--text-dim);letter-spacing:0.08em;text-transform:uppercase;">
+    ◆ 源码: src/utils/task/ · src/tasks/ · src/Task.ts ◆ 2026-03-31
+  </p>
+</footer>
+
+<script>
+  // Smooth scroll for nav links
+  document.querySelectorAll('.nav-link').forEach(link => {
+    link.addEventListener('click', e => {
+      e.preventDefault();
+      const target = document.querySelector(link.getAttribute('href'));
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    });
+  });
+
+  // Highlight nav link on scroll
+  const sections = document.querySelectorAll('section[id]');
+  const navLinks = document.querySelectorAll('.nav-link');
+
+  const observer = new IntersectionObserver(entries => {
+    entries.forEach(entry => {
+      if (entry.isIntersecting) {
+        navLinks.forEach(link => {
+          link.style.color = entry.target.id === link.getAttribute('href').slice(1)
+            ? 'var(--green)' : '';
+        });
+      }
+    });
+  }, { rootMargin: '-20% 0px -70% 0px' });
+
+  sections.forEach(s => observer.observe(s));
+</script>
+</body>
+</html>

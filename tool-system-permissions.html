@@ -1,0 +1,917 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tool 系统 + 权限安全 — 源码分析</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&family=Instrument+Sans:wght@400;500;600;700;800&family=EB+Garamond:ital,wght@0,400;0,600;1,400&display=swap');
+
+  :root {
+    --bg: #0a0e14;
+    --bg-card: #0f1520;
+    --bg-elevated: #131b28;
+    --bg-code: #0b1018;
+    --border: #1c2838;
+    --border-active: #f97316;
+    --orange: #f97316;
+    --orange-dim: #9a3412;
+    --orange-glow: rgba(249, 115, 22, 0.12);
+    --amber: #fbbf24;
+    --green: #34d399;
+    --green-dim: #065f46;
+    --red: #fb7185;
+    --red-dim: #7f1d1d;
+    --blue: #60a5fa;
+    --violet: #a78bfa;
+    --text: #c8d6e5;
+    --text-dim: #5a6f80;
+    --text-bright: #e8f0f8;
+    --mono: 'JetBrains Mono', monospace;
+    --sans: 'Instrument Sans', system-ui, sans-serif;
+    --serif: 'EB Garamond', Georgia, serif;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 14.5px;
+    line-height: 1.7;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .container { max-width: 1060px; margin: 0 auto; padding: 0 28px; }
+
+  header {
+    padding: 56px 0 40px;
+    border-bottom: 1px solid var(--border);
+    position: relative;
+  }
+  header::after {
+    content: '';
+    position: absolute;
+    bottom: -1px;
+    left: 0;
+    width: 180px;
+    height: 1px;
+    background: linear-gradient(to right, var(--orange), transparent);
+  }
+  .header-meta {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--text-dim);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    margin-bottom: 20px;
+    display: flex;
+    gap: 18px;
+    flex-wrap: wrap;
+  }
+  header h1 {
+    font-family: var(--serif);
+    font-size: clamp(2rem, 4vw, 3.2rem);
+    font-weight: 400;
+    color: var(--text-bright);
+    line-height: 1.1;
+  }
+  header h1 em {
+    font-style: italic;
+    color: var(--orange);
+  }
+  .header-sub {
+    margin-top: 12px;
+    color: var(--text-dim);
+    max-width: 560px;
+    font-size: 15px;
+  }
+
+  .nav-bar {
+    position: sticky;
+    top: 0;
+    background: rgba(10,14,20,0.94);
+    backdrop-filter: blur(10px);
+    z-index: 100;
+    border-bottom: 1px solid var(--border);
+  }
+  .nav-bar .container {
+    display: flex;
+    overflow-x: auto;
+    gap: 2px;
+    padding: 8px 0;
+    scrollbar-width: none;
+  }
+  .nav-bar .container::-webkit-scrollbar { display: none; }
+  .nav-link {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    text-decoration: none;
+    padding: 7px 12px;
+    border-radius: 3px;
+    white-space: nowrap;
+    transition: all 0.2s ease;
+  }
+  .nav-link:hover { color: var(--orange); background: var(--orange-glow); }
+
+  section {
+    padding: 44px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .section-label {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--orange-dim);
+    margin-bottom: 8px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .section-label::before {
+    content: '';
+    width: 8px;
+    height: 1px;
+    background: var(--orange-dim);
+  }
+  section h2 {
+    font-family: var(--serif);
+    font-size: clamp(1.4rem, 2.5vw, 2rem);
+    font-weight: 400;
+    color: var(--text-bright);
+    margin-bottom: 14px;
+  }
+  section p { color: var(--text); margin-bottom: 10px; }
+
+  pre {
+    background: var(--bg-code);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 20px 24px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.85;
+    position: relative;
+  }
+  pre::before {
+    content: attr(data-lang);
+    position: absolute;
+    top: 8px;
+    right: 12px;
+    font-family: var(--mono);
+    font-size: 9px;
+    color: var(--text-dim);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+  code {
+    font-family: var(--mono);
+    font-size: 0.86em;
+    background: var(--bg-code);
+    padding: 2px 7px;
+    border-radius: 3px;
+    border: 1px solid var(--border);
+    color: var(--amber);
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    color: inherit;
+  }
+  .kw { color: #a78bfa; }
+  .fn { color: #67e8f9; }
+  .str { color: var(--amber); }
+  .cm { color: #3d5266; font-style: italic; }
+  .num { color: var(--green); }
+  .tp { color: #f0abfc; }
+  .op { color: #64748b; }
+  .pr { color: var(--orange); }
+
+  .card-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 14px;
+    margin: 20px 0;
+  }
+  .card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 20px 24px;
+    transition: border-color 0.3s ease;
+  }
+  .card:hover { border-color: var(--orange-dim); }
+  .card h4 {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-bright);
+    margin-bottom: 10px;
+  }
+  .card p { font-size: 13px; color: var(--text-dim); margin: 0; line-height: 1.65; }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 13px;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+  }
+  th {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    font-weight: 500;
+    background: var(--bg-card);
+  }
+  tr:hover td { background: rgba(249,115,22,0.03); }
+
+  .flow {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 16px 0;
+    padding: 18px 22px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+  .flow-step {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-bright);
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    padding: 8px 14px;
+    border-radius: 4px;
+    white-space: nowrap;
+  }
+  .flow-step.hl {
+    border-color: var(--orange);
+    background: var(--orange-glow);
+    color: var(--orange);
+  }
+  .flow-step.green {
+    border-color: var(--green);
+    background: rgba(52,211,153,0.08);
+    color: var(--green);
+  }
+  .flow-step.red {
+    border-color: var(--red);
+    background: rgba(251,113,133,0.08);
+    color: var(--red);
+  }
+  .flow-arrow { color: var(--text-dim); font-family: var(--mono); font-size: 12px; }
+
+  .takeaways { display: grid; gap: 12px; margin: 20px 0; }
+  .takeaway {
+    display: grid;
+    grid-template-columns: 40px 1fr;
+    gap: 16px;
+    align-items: start;
+    padding: 20px 24px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    border-left: 2px solid var(--orange);
+    transition: all 0.3s ease;
+  }
+  .takeaway:hover {
+    border-left-color: var(--amber);
+    background: rgba(15,21,32,0.95);
+  }
+  .takeaway-num {
+    font-family: var(--serif);
+    font-size: 26px;
+    color: var(--orange-dim);
+    text-align: center;
+    font-style: italic;
+  }
+  .takeaway h4 {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--text-bright);
+    margin-bottom: 6px;
+  }
+  .takeaway p {
+    font-size: 12.5px;
+    color: var(--text-dim);
+    margin: 0;
+    line-height: 1.6;
+  }
+
+  details {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    margin: 12px 0;
+    background: var(--bg-card);
+    transition: border-color 0.3s ease;
+  }
+  details[open] { border-color: var(--orange-dim); }
+  summary {
+    padding: 14px 20px;
+    cursor: pointer;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--text);
+    font-weight: 500;
+    user-select: none;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    transition: color 0.2s ease;
+  }
+  summary:hover { color: var(--orange); }
+  summary::before {
+    content: '▸';
+    color: var(--text-dim);
+    display: inline-block;
+    transition: transform 0.2s ease;
+  }
+  details[open] summary::before {
+    transform: rotate(90deg);
+    color: var(--orange);
+  }
+  details .content { padding: 0 20px 18px; }
+
+  .badge {
+    display: inline-block;
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.06em;
+    padding: 3px 10px;
+    border-radius: 3px;
+  }
+  .badge.orange { background: #7c2d12; color: #fb923c; }
+  .badge.green { background: var(--green-dim); color: #6ee7b7; }
+  .badge.amber { background: #78350f; color: #fde68a; }
+  .badge.red { background: var(--red-dim); color: #fecdd3; }
+  .badge.blue { background: #1e3a5f; color: #93c5fd; }
+
+  .arch-diagram {
+    padding: 28px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    margin: 20px 0;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 2;
+    overflow-x: auto;
+  }
+  .arch-layer {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 14px;
+    border: 1px solid;
+    border-radius: 4px;
+    margin: 3px 0;
+  }
+  .arch-layer.l1 { border-color: var(--green-dim); background: rgba(52,211,153,0.04); }
+  .arch-layer.l2 { border-color: var(--amber-dim, #78350f); background: rgba(251,191,36,0.03); }
+  .arch-layer.l3 { border-color: var(--red-dim); background: rgba(251,113,133,0.03); }
+  .arch-label { min-width: 140px; font-weight: 500; }
+
+  @media (max-width: 768px) {
+    .container { padding: 0 16px; }
+    header { padding: 28px 0 20px; }
+    header h1 { font-size: 1.6rem; }
+    section { padding: 28px 0; }
+    pre { padding: 14px; font-size: 11px; }
+    .card-grid { grid-template-columns: 1fr; }
+    .takeaway { grid-template-columns: 32px 1fr; padding: 16px; }
+    .takeaway-num { font-size: 22px; }
+    table { display: block; overflow-x: auto; }
+    .flow { padding: 14px; overflow-x: auto; }
+  }
+</style>
+</head>
+<body>
+
+<div class="container">
+  <header>
+    <div class="header-meta">
+      <span>src/Tool.ts</span>
+      <span>src/tools.ts</span>
+      <span>src/hooks/toolPermission/</span>
+    </div>
+    <h1>Tool 系统 <em>&</em> 权限安全</h1>
+    <p class="header-sub">函数式工具定义 + 五级权限管道 + 编译期安全谓词。</p>
+  </header>
+</div>
+
+<nav class="nav-bar">
+  <div class="container" style="max-width:1060px;padding:0 28px;">
+    <a href="#tool-interface" class="nav-link">Tool 接口</a>
+    <a href="#tool-factory" class="nav-link">Factory</a>
+    <a href="#tool-assembly" class="nav-link">装配</a>
+    <a href="#security-predicates" class="nav-link">安全谓词</a>
+    <a href="#permission-pipeline" class="nav-link">权限管道</a>
+    <a href="#can-use-tool" class="nav-link">核心 Hook</a>
+    <a href="#classifiers" class="nav-link">分类器</a>
+    <a href="#dce" class="nav-link">DCE</a>
+    <a href="#patterns-ts" class="nav-link">模式总结</a>
+  </div>
+</nav>
+
+<!-- 1. Tool Interface -->
+<section id="tool-interface">
+  <div class="container">
+    <div class="section-label">01 — Core Interface</div>
+    <h2>Tool 接口：泛型函数式对象</h2>
+    <p>Tool 不是类，是泛型接口。每个工具通过 Zod v4 schema 参数化输入输出类型。</p>
+
+    <pre data-lang="typescript"><code><span class="cm">// Tool 是接口，不是基类</span>
+<span class="kw">interface</span> <span class="tp">Tool</span>&lt;InputSchema, Output, ProgressData&gt; {
+  <span class="cm">// 必需字段</span>
+  <span class="pr">name</span>: <span class="tp">string</span>
+  <span class="pr">description</span>(input: Input, options): <span class="tp">Promise</span>&lt;<span class="tp">string</span>&gt;
+  <span class="pr">inputSchema</span>: InputSchema              <span class="cm">// Zod schema</span>
+  <span class="pr">prompt</span>(options): <span class="tp">Promise</span>&lt;<span class="tp">string</span>&gt;      <span class="cm">// 注入系统提示</span>
+  <span class="pr">call</span>(args, context, canUseTool, ...): <span class="tp">Promise</span>&lt;<span class="tp">ToolResult</span>&gt;
+  <span class="pr">checkPermissions</span>(input, context): <span class="tp">Promise</span>&lt;<span class="tp">PermissionResult</span>&gt;
+
+  <span class="cm">// 渲染 & 序列化</span>
+  <span class="pr">renderToolUseMessage</span>(input, options): <span class="tp">ReactNode</span>
+  <span class="pr">mapToolResultToToolResultBlockParam</span>(content, toolUseID): <span class="tp">ToolResultBlock</span>
+
+  <span class="cm">// 安全谓词 (默认 false)</span>
+  <span class="pr">isConcurrencySafe</span>(input): <span class="tp">boolean</span>
+  <span class="pr">isReadOnly</span>(input): <span class="tp">boolean</span>
+  <span class="pr">isDestructive</span>(input): <span class="tp">boolean</span>
+
+  <span class="cm">// 分类器</span>
+  <span class="pr">toAutoClassifierInput</span>(input): <span class="tp">string</span>
+
+  <span class="cm">// 可选</span>
+  <span class="pr">outputSchema</span>?: OutputSchema
+  <span class="pr">isEnabled</span>?: () => <span class="tp">boolean</span>
+  <span class="pr">shouldDefer</span>?: <span class="tp">boolean</span>
+}</code></pre>
+  </div>
+</section>
+
+<!-- 2. Factory -->
+<section id="tool-factory">
+  <div class="container">
+    <div class="section-label">02 — Factory Pattern</div>
+    <h2>buildTool() 工厂函数</h2>
+    <p>所有工具通过 <code>buildTool()</code> 导出，自动填充默认值。</p>
+
+    <pre data-lang="typescript"><code><span class="cm">// ToolDef 是部分定义，BuiltTool 填充默认值</span>
+<span class="kw">function</span> <span class="fn">buildTool</span>&lt;D<span class="kw"> extends</span> <span class="tp">ToolDef</span>&gt;(def: D): <span class="tp">BuiltTool</span>&lt;D&gt; {
+  <span class="kw">return</span> {
+    ...def,
+    isEnabled: def.isEnabled ?? (() => <span class="kw">true</span>),
+    isConcurrencySafe: def.isConcurrencySafe ?? (() => <span class="kw">false</span>),
+    isReadOnly: def.isReadOnly ?? (() => <span class="kw">false</span>),
+    isDestructive: def.isDestructive ?? (() => <span class="kw">false</span>),
+    checkPermissions: def.checkPermissions ?? defaultCheckPermissions,
+    ...
+  }
+}</code></pre>
+
+    <div class="card-grid">
+      <div class="card">
+        <h4>LazySchema 延迟评估</h4>
+        <p>工具 schema 用 <code>lazySchema()</code> 包装，避免模块加载时的 feature flag 错误和循环依赖。</p>
+        <pre data-lang="typescript" style="margin-top:12px;font-size:11px;"><code><span class="kw">const</span> inputSchema = <span class="fn">lazySchema</span>(() =>
+  z.strictObject({ command: z.string(), ... })
+)</code></pre>
+      </div>
+      <div class="card">
+        <h4>输出 Schema</h4>
+        <p>支持 <code>outputSchema</code> 和 <code>mapToolResultToToolResultBlockParam</code> 两个方向：API 侧的格式化和客户端侧的数据提取。</p>
+      </div>
+      <div class="card">
+        <h4>searchHint</h4>
+        <p>每个工具有 <code>searchHint</code> 字段，用于安全分类器的快速文本匹配判断。</p>
+      </div>
+      <div class="card">
+        <h4>renderToolUseMessage</h4>
+        <p>返回 React 节点，在 TUI 中可视化当前工具调用。可以是 null（如 TaskCreate 工具不渲染 UI）。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 3. Assembly -->
+<section id="tool-assembly">
+  <div class="container">
+    <div class="section-label">03 — Assembly</div>
+    <h2>工具装配管线</h2>
+
+    <pre data-lang="typescript"><code><span class="cm">// 1. 获取所有内建工具 (包括 feature-gated)</span>
+<span class="kw">function</span> <span class="fn">getAllBaseTools</span>(): <span class="tp">Tool</span>[] {
+  <span class="kw">return</span> [
+    BashTool,
+    FileReadTool,
+    FileEditTool,
+    AgentTool,
+    ...
+    <span class="cm">// feature('USER_TYPE === "ant"') ? [AntOnlyTool] : []</span>
+  ]
+}
+
+<span class="cm">// 2. 过滤 deny rules</span>
+const filtered = <span class="fn">filterDeniedTools</span>(allTools, denyConfig)
+
+<span class="cm">// 3. 合并 MCP 工具 + 内建工具</span>
+<span class="kw">function</span> <span class="fn">assembleToolPool</span>(permissionContext, mcpTools) {
+  <span class="kw">const</span> allTools = [...filtered, ...mcpTools]
+  <span class="cm">// uniqBy name, 内建优先</span>
+  <span class="kw">return</span> <span class="fn">uniqBy</span>(allTools, t => t.name)
+}</code></pre>
+
+    <div class="arch-diagram">
+      <div class="arch-layer l1" style="border-color:var(--green-dim);">
+        <span class="arch-label" style="color:var(--green)">内建工具</span>
+        <span style="color:var(--text-dim);">~30+ tools: Bash, Read, Edit, Write, Glob, Grep, etc.</span>
+      </div>
+      <div class="arch-layer l2" style="border-color:var(--amber-dim, #78350f);">
+        <span class="arch-label" style="color:var(--amber)">MCP 工具</span>
+        <span style="color:var(--text-dim);">动态发现: 来自 MCP servers (stdio/sse/ws/http/sdk)</span>
+      </div>
+      <div class="arch-layer l3" style="border-color:var(--blue-dim, #1e3a5f);">
+        <span class="arch-label" style="color:var(--blue)">Tool Pool</span>
+        <span style="color:var(--text-dim);">uniqBy(name) + sort by name → prompt cache 稳定</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 4. Security Predicates -->
+<section id="security-predicates">
+  <div class="container">
+    <div class="section-label">04 — Security Predicates</div>
+    <h2>四个安全谓词</h2>
+    <p>每个工具的每个输入实例都要经过这四个布尔判断。</p>
+
+    <table>
+      <thead>
+        <tr><th>谓词</th><th>含义</th><th>默认值</th><th>示例</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>isReadOnly</code></td>
+          <td>只读，不修改文件</td>
+          <td><span class="badge red">false</span></td>
+          <td>Read: 根据输入 <code>isReadOnly(grep/glob/read)=true, edit/write=false</code></td>
+        </tr>
+        <tr>
+          <td><code>isConcurrencySafe</code></td>
+          <td>可并行执行，无竞态</td>
+          <td><span class="badge red">false</span></td>
+          <td>Grep/Glob: 可并行; Write/Edit: 不可并行</td>
+        </tr>
+        <tr>
+          <td><code>isDestructive</code></td>
+          <td>不可逆操作</td>
+          <td><span class="badge red">false</span></td>
+          <td>Bash 的某些命令: 根据命令判断</td>
+        </tr>
+        <tr>
+          <td><code>checkPermissions</code></td>
+          <td>权限检查结果</td>
+          <td>allow</td>
+          <td>Bash: 检查命令是否受限; Write: 检查路径权限</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <details>
+      <summary>BashTool 是读还是写？</summary>
+      <div class="content">
+        <pre data-lang="typescript"><code><span class="cm">// BashTool 的 isReadOnly 取决于命令本身</span>
+<span class="fn">isReadOnly</span>(input) {
+  <span class="kw">return</span> <span class="fn">isSearchOrReadBashCommand</span>(input.command)
+}
+
+<span class="cm">// isSearchOrReadBashCommand 白名单:
+// grep, rg, find, ls, wc, head, tail, cat, stat, file, etc.
+// 不包括: rm, mv, cp, git commit, npm install, etc.</span></code></pre>
+      </div>
+    </details>
+  </div>
+</section>
+
+<!-- 5. Permission Pipeline -->
+<section id="permission-pipeline">
+  <div class="container">
+    <div class="section-label">05 — Permission Pipeline</div>
+    <h2>五级权限决策管道</h2>
+    <p>每个工具调用经过五级判断，每级都可以短路。</p>
+
+    <div class="arch-diagram">
+      <div class="arch-layer l1" style="margin-bottom:8px;">
+        <span class="arch-label" style="color:var(--green)">1. Config Rules</span>
+        <span style="color:var(--text-dim);">alwaysAllow / alwaysDeny (settings.json)</span>
+      </div>
+      <div class="arch-layer l2" style="margin-bottom:8px;">
+        <span class="arch-label" style="color:var(--green)">2. Hooks</span>
+        <span style="color:var(--text-dim);">PreToolUse hook (shell/HTTP/prompt 回调)</span>
+      </div>
+      <div class="arch-layer l2" style="margin-bottom:8px;">
+        <span class="arch-label" style="color:var(--amber)">3. Classifier (2s speculative)</span>
+        <span style="color:var(--text-dim);">安全分类器 — 2s 内返回则使用，超时则跳过</span>
+      </div>
+      <div class="arch-layer l3" style="margin-bottom:8px;">
+        <span class="arch-label" style="color:var(--blue)">4. Coordinator/Swarm Handler</span>
+        <span style="color:var(--text-dim);">coordinator → 转发给 leader; swarm → 转发给 leader</span>
+      </div>
+      <div class="arch-layer l3">
+        <span class="arch-label" style="color:var(--violet)">5. Interactive Dialog</span>
+        <span style="color:var(--text-dim);">用户手动选择 allow/deny/ask-always</span>
+      </div>
+    </div>
+
+    <div class="flow">
+      <div class="flow-step green">allow</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step hl">直接执行</div>
+    </div>
+    <div style="height:8px"></div>
+    <div class="flow">
+      <div class="flow-step red">deny</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">记录拒绝</span>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step hl">通知用户</div>
+    </div>
+    <div style="height:8px"></div>
+    <div class="flow">
+      <div class="flow-step">ask</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">coordinator</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">swarm</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">classifier</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step hl">弹窗</div>
+    </div>
+  </div>
+</section>
+
+<!-- 6. Core Hook -->
+<section id="can-use-tool">
+  <div class="container">
+    <div class="section-label">06 — Core Hook</div>
+    <h2>useCanUseTool — 权限决策核心</h2>
+
+    <pre data-lang="typescript"><code><span class="cm">// PermissionContext 封装了拒绝日志和 abort 处理</span>
+<span class="kw">function</span> <span class="fn">createPermissionContext</span>(options): <span class="tp">PermissionContext</span> {
+  <span class="kw">return</span> {
+    abortReason: <span class="kw">null</span>,
+    setAbortReason(reason) {
+      <span class="kw">this</span>.abortReason = reason
+      <span class="fn">logPermissionDecision</span>(reason)
+    },
+  }
+}
+
+<span class="cm">// 核心流程</span>
+<span class="kw">async function</span> <span class="fn">hasPermissionsToUseTool</span>(
+  tool, input, context
+): <span class="tp">PermissionResult</span> {
+  <span class="cm">// 1. Config rules (alwaysAllow/alwaysDeny)</span>
+  <span class="kw">const</span> configResult = <span class="fn">checkConfigRules</span>(tool, input)
+  <span class="kw">if</span> (configResult.behavior !== <span class="str">'ask'</span>) <span class="kw">return</span> configResult
+
+  <span class="cm">// 2. Tool 自身的 checkPermissions</span>
+  <span class="kw">const</span> toolResult = <span class="kw">await</span> tool.<span class="fn">checkPermissions</span>(input, context)
+  <span class="kw">if</span> (toolResult.behavior !== <span class="str">'ask'</span>) <span class="kw">return</span> toolResult
+
+  <span class="cm">// 3. → Cascade 继续往下...</span>
+}</code></pre>
+  </div>
+</section>
+
+<!-- 7. Classifiers -->
+<section id="classifiers">
+  <div class="container">
+    <div class="section-label">07 — Security Classifiers</div>
+    <h2>安全分类器：speculative 预判</h2>
+
+    <div class="card-grid">
+      <div class="card">
+        <h4>Speculative 机制</h4>
+        <p>分类器在后台以 2 秒超时运行。如果返回了就使用它的判断，没返回也不阻塞主流程。</p>
+        <p style="margin-top:8px;font-size:12px;color:var(--text-dim);font-family:var(--mono);">
+          <span class="badge green">race 2s</span> 不阻塞，有结果就用
+        </p>
+      </div>
+      <div class="card">
+        <h4>toAutoClassifierInput</h4>
+        <p>每个工具提供 <code>toAutoClassifierInput(input)</code>，返回短字符串给分类器。</p>
+        <p style="margin-top:8px;font-size:12px;color:var(--text-dim);">
+          Bash: 命令文本, Agent: description, FileEdit: 文件路径
+        </p>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:16px;border-left:2px solid var(--amber);">
+      <h4 style="color:var(--amber);">Classifier Approvals 缓存</h4>
+      <p style="font-size:13px;color:var(--text-dim);margin-top:6px;">
+        分类器的审批结果会被缓存（<code>classifierApprovals</code>），但压缩/清理后会通过 <code>clearClassifierApprovals()</code> 重置，避免旧审批污染新上下文。
+      </p>
+    </div>
+  </div>
+</section>
+
+<!-- 8. DCE -->
+<section id="dce">
+  <div class="container">
+    <div class="section-label">08 — Dead Code Elimination</div>
+    <h2>大规模 DCE: 一份代码, 多个发行版</h2>
+    <p>同一套源码, 通过编译期和运行时的多层门控, 为外部用户和内部用户打包不同产物。</p>
+
+    <table>
+      <thead>
+        <tr><th>层级</th><th>机制</th><th>作用时间</th><th>示例</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><span class="badge orange">编译期</span></td>
+          <td><code>feature('FLAG')</code></td>
+          <td>Bun bundler 编译时</td>
+          <td><code>feature('PROACTIVE')</code> → 外部版本整个模块不打包</td>
+        </tr>
+        <tr>
+          <td><span class="badge amber">运行时</span></td>
+          <td><code>require()</code> 动态引入</td>
+          <td>模块加载时</td>
+          <td><code>feature() ? require('.') : null</code> — 不满足条件根本不加载</td>
+        </tr>
+        <tr>
+          <td><span class="badge blue">环境变量</span></td>
+          <td><code>USER_TYPE === 'ant'</code></td>
+          <td>启动时</td>
+          <td><code>agents-platform</code> 等内部命令只对 ant 用户加载</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <pre data-lang="typescript"><code><span class="cm">// commands.ts — 大量 feature() + require() 组合</span>
+<span class="kw">const</span> proactive =
+  <span class="fn">feature</span>(<span class="str">'PROACTIVE'</span>) <span class="op">||</span> <span class="fn">feature</span>(<span class="str">'KAIROS'</span>)
+    ? <span class="fn">require</span>(<span class="str">'./commands/proactive.js'</span>).default   <span class="cm">// 条件加载</span>
+    : <span class="kw">null</span>
+
+<span class="kw">const</span> bridge = <span class="fn">feature</span>(<span class="str">'BRIDGE_MODE'</span>)
+  ? <span class="fn">require</span>(<span class="str">'./commands/bridge/index.js'</span>).default
+  : <span class="kw">null</span>
+
+<span class="kw">const</span> voiceCommand = <span class="fn">feature</span>(<span class="str">'VOICE_MODE'</span>)
+  ? <span class="fn">require</span>(<span class="str">'./commands/voice/index.js'</span>).default
+  : <span class="kw">null</span>
+
+<span class="cm">// main.tsx — 顶层模块也用动态引入</span>
+<span class="kw">const</span> coordinatorModeModule = <span class="fn">feature</span>(<span class="str">'COORDINATOR_MODE'</span>)
+  ? <span class="fn">require</span>(<span class="str">'./coordinator/coordinatorMode.js'</span>) : <span class="kw">null</span></code></pre>
+
+    <div class="card-grid" style="margin-top:16px;">
+      <div class="card">
+        <h4>为什么不用 import?</h4>
+        <p><code>import</code> 是静态的, 编译时必须把所有依赖打进 bundle。<code>require()</code> 只在运行时求值, 如果 feature() 返回 false 则根本不会触发该模块的加载和执行, 也不会计入最终产物。</p>
+      </div>
+      <div class="card">
+        <h4>String literal elimination</h4>
+        <p><code>feature('BRIDGE_MODE')</code> 中的字符串字面量在外部版本中会被 Bun bundler 完全消除。外部 build 的代码里不会出现 'PROACTIVE'、'KAIROS' 等字符串。</p>
+      </div>
+      <div class="card">
+        <h4>USER_TYPE 运行时分支</h4>
+        <p><code>process.env.USER_TYPE === 'ant'</code> 在外部版本中永远为 false, 因此相关的代码分支虽然留在产物中, 但永远不会执行。</p>
+      </div>
+      <div class="card">
+        <h4>Feature flag 常量</h4>
+        <p>已知 flag 包括: <code>BRIDGE_MODE</code>, <code>COORDINATOR_MODE</code>, <code>PROACTIVE</code>, <code>KAIROS</code>, <code>WORKFLOW_SCRIPTS</code>, <code>MONITOR_TOOL</code>, <code>VOICE_MODE</code>, <code>HISTORY_SNIP</code>, <code>CCR_REMOTE_SETUP</code>, <code>DAEMON</code>, <code>BUDDY</code> 等 20+ 个。</p>
+      </div>
+    </div>
+
+    <pre data-lang="typescript"><code><span class="cm">// tasks.ts — 任务类型也用 feature() 门控</span>
+<span class="kw">const</span> LocalWorkflowTask: <span class="tp">Task</span> | <span class="tp">null</span> =
+  <span class="fn">feature</span>(<span class="str">'WORKFLOW_SCRIPTS'</span>)
+    ? <span class="fn">require</span>(<span class="str">'./tasks/LocalWorkflowTask/'</span>).<span class="pr">LocalWorkflowTask</span>
+    : <span class="kw">null</span>
+
+<span class="kw">const</span> MonitorMcpTask: <span class="tp">Task</span> | <span class="tp">null</span> =
+  <span class="fn">feature</span>(<span class="str">'MONITOR_TOOL'</span>)
+    ? <span class="fn">require</span>(<span class="str">'./tasks/MonitorMcpTask/'</span>).<span class="pr">MonitorMcpTask</span>
+    : <span class="kw">null</span>
+
+<span class="kw">function</span> <span class="fn">getAllTasks</span>(): <span class="tp">Task</span>[] {
+  <span class="kw">const</span> tasks: <span class="tp">Task</span>[] = [LocalShellTask, LocalAgentTask, RemoteAgentTask, DreamTask]
+  <span class="kw">if</span> (LocalWorkflowTask) tasks.<span class="fn">push</span>(LocalWorkflowTask)
+  <span class="kw">if</span> (MonitorMcpTask) tasks.<span class="fn">push</span>(MonitorMcpTask)
+  <span class="kw">return</span> tasks
+}</code></pre>
+  </div>
+</section>
+
+<!-- Patterns -->
+<section id="patterns-ts">
+  <div class="container">
+    <div class="section-label">09 — Key Patterns</div>
+    <h2>最值得借鉴的 7 个模式</h2>
+
+    <div class="takeaways">
+      <div class="takeaway">
+        <div class="takeaway-num">1</div>
+        <div>
+          <h4>工具定义即代码</h4>
+          <p>泛型接口 + Zod schema + buildTool factory，schema 校验、权限检查、结果格式化统一在一个工厂里。新增工具只需要一个 <code>buildTool({...})</code> 调用。</p>
+        </div>
+      </div>
+      <div class="takeaway">
+        <div class="takeaway-num">2</div>
+        <div>
+          <h4>五级权限管道</h4>
+          <p>非二元判断，是级联管道。config → hooks → 分类器 → coordinator → 弹窗。每层短路，支持 speculative 预判 + 降级 + 人工兜底。</p>
+        </div>
+      </div>
+      <div class="takeaway">
+        <div class="takeaway-num">3</div>
+        <div>
+          <h4>安全谓词动态化</h4>
+          <p>isReadOnly/isConcurrencySafe 不是工具级别的固定属性，而是根据输入动态判断。Bash 工具对 grep 只读、对 rm 非只读。</p>
+        </div>
+      </div>
+      <div class="takeaway">
+        <div class="takeaway-num">4</div>
+        <div>
+          <h4>MCP 内建工具平等</h4>
+          <p>MCP 工具和内建工具走同一条路，uniqBy(name) 去重，内建优先。按 name 排序保证 prompt 缓存稳定。</p>
+        </div>
+      </div>
+      <div class="takeaway">
+        <div class="takeaway-num">5</div>
+        <div>
+          <h4>Speculative 分类器</h4>
+          <p>2 秒超时 race — 有结果就用，没有就跳过。不阻塞主流程但能提前预判，是典型的 "best-effort" 安全优化。</p>
+        </div>
+      </div>
+      <div class="takeaway">
+        <div class="takeaway-num">6</div>
+        <div>
+          <h4>LazySchema 延迟加载</h4>
+          <p>Zod schema 用 lazySchema() 包装，避免模块加载时触发 feature flag 检查和循环依赖。schema 只在首次使用时构建。</p>
+        </div>
+      </div>
+      <div class="takeaway">
+        <div class="takeaway-num">7</div>
+        <div>
+          <h4>DCE 多发行版打包</h4>
+          <p>同一套源码通过 feature('FLAG') 编译期裁剪 + require() 运行时门控 + USER_TYPE 环境变量，为外部和内部用户打不同产物。外部版本根本不含某些模块的代码。</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer style="padding:36px 0;text-align:center;">
+  <p style="font-family:var(--mono);font-size:10px;color:var(--text-dim);letter-spacing:0.08em;text-transform:uppercase;">
+    ◆ 源码: src/Tool.ts · src/tools.ts · src/hooks/toolPermission/ ◆ 2026-03-31
+  </p>
+</footer>
+
+<script>
+  document.querySelectorAll('.nav-link').forEach(link => {
+    link.addEventListener('click', e => {
+      e.preventDefault();
+      const target = document.querySelector(link.getAttribute('href'));
+      if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  });
+  const sections = document.querySelectorAll('section[id]');
+  const navLinks = document.querySelectorAll('.nav-link');
+  const observer = new IntersectionObserver(entries => {
+    entries.forEach(entry => {
+      if (entry.isIntersecting) {
+        navLinks.forEach(link => {
+          link.style.color = entry.target.id === link.getAttribute('href').slice(1) ? 'var(--orange)' : '';
+        });
+      }
+    });
+  }, { rootMargin: '-20% 0px -70% 0px' });
+  sections.forEach(s => observer.observe(s));
+</script>
+</body>
+</html>

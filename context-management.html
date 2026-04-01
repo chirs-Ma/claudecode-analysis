@@ -1,0 +1,1233 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>上下文管理 (Context Management) — 源码分析</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&family=Inter:wght@300;400;500;600;700;800&family=EB+Garamond:ital,wght@0,400;0,600;1,400&display=swap');
+
+  :root {
+    --bg: #06090d;
+    --bg-card: #0c1118;
+    --bg-elevated: #111924;
+    --bg-code: #08101a;
+    --border: #1a2536;
+    --border-active: #1d4ed8;
+    --blue: #3b82f6;
+    --blue-dim: #1e3a8a;
+    --blue-glow: rgba(59, 130, 246, 0.15);
+    --cyan: #22d3ee;
+    --cyan-dim: #0891b2;
+    --amber: #fbbf24;
+    --amber-dim: #92400e;
+    --green: #34d399;
+    --green-dim: #065f46;
+    --violet: #a78bfa;
+    --violet-dim: #4c1d95;
+    --text: #d1d9e6;
+    --text-dim: #64748b;
+    --text-bright: #f0f4f8;
+    --red: #fb7185;
+    --mono: 'JetBrains Mono', 'Fira Code', monospace;
+    --sans: 'Inter', system-ui, sans-serif;
+    --serif: 'EB Garamond', Georgia, serif;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 14.5px;
+    line-height: 1.7;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Subtle radial gradient background */
+  body::before {
+    content: '';
+    position: fixed;
+    top: -30%;
+    right: -20%;
+    width: 80%;
+    height: 80%;
+    background: radial-gradient(ellipse, rgba(59,130,246,0.04) 0%, transparent 70%);
+    pointer-events: none;
+  }
+
+  .container {
+    max-width: 1060px;
+    margin: 0 auto;
+    padding: 0 28px;
+  }
+
+  /* ===== HEADER ===== */
+  header {
+    padding: 64px 0 44px;
+    border-bottom: 1px solid var(--border);
+    position: relative;
+    overflow: hidden;
+  }
+  header::after {
+    content: '';
+    position: absolute;
+    bottom: -1px;
+    right: 0;
+    width: 240px;
+    height: 1px;
+    background: linear-gradient(to right, transparent, var(--blue));
+  }
+  .header-meta {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--text-dim);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    margin-bottom: 20px;
+    display: flex;
+    gap: 18px;
+    flex-wrap: wrap;
+  }
+  .header-meta span { position: relative; }
+  .header-meta span:not(:last-child)::after {
+    content: '';
+    position: absolute;
+    right: -10px;
+    top: 3px;
+    width: 3px;
+    height: 3px;
+    border-radius: 50%;
+    background: var(--text-dim);
+    opacity: 0.4;
+  }
+  header h1 {
+    font-family: var(--serif);
+    font-size: clamp(2.2rem, 4.5vw, 3.4rem);
+    font-weight: 400;
+    color: var(--text-bright);
+    line-height: 1.1;
+  }
+  header h1 em {
+    font-style: italic;
+    color: var(--blue);
+    font-family: var(--serif);
+  }
+  .header-sub {
+    margin-top: 14px;
+    font-size: 15px;
+    color: var(--text-dim);
+    max-width: 560px;
+  }
+
+  /* ===== NAV ===== */
+  .nav-bar {
+    position: sticky;
+    top: 0;
+    background: rgba(6,9,13,0.94);
+    backdrop-filter: blur(10px);
+    z-index: 100;
+    border-bottom: 1px solid var(--border);
+  }
+  .nav-bar .container {
+    display: flex;
+    overflow-x: auto;
+    gap: 2px;
+    padding: 8px 0;
+    scrollbar-width: none;
+  }
+  .nav-bar .container::-webkit-scrollbar { display: none; }
+  .nav-link {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    text-decoration: none;
+    padding: 7px 12px;
+    border-radius: 3px;
+    white-space: nowrap;
+    transition: all 0.2s ease;
+  }
+  .nav-link:hover { color: var(--blue); background: var(--blue-glow); }
+
+  /* ===== SECTIONS ===== */
+  section {
+    padding: 48px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  section:last-child { border-bottom: none; }
+  .section-label {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--blue-dim);
+    margin-bottom: 8px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .section-label::before {
+    content: '';
+    width: 8px;
+    height: 1px;
+    background: var(--blue-dim);
+  }
+  section h2 {
+    font-family: var(--serif);
+    font-size: clamp(1.5rem, 2.8vw, 2rem);
+    font-weight: 400;
+    color: var(--text-bright);
+    margin-bottom: 14px;
+  }
+  section p { color: var(--text); margin-bottom: 10px; }
+
+  /* ===== CODE ===== */
+  pre {
+    background: var(--bg-code);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 20px 24px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.85;
+    position: relative;
+  }
+  pre::before {
+    content: attr(data-lang);
+    position: absolute;
+    top: 8px;
+    right: 12px;
+    font-family: var(--mono);
+    font-size: 9px;
+    color: var(--text-dim);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+  code {
+    font-family: var(--mono);
+    font-size: 0.86em;
+    background: var(--bg-code);
+    padding: 2px 7px;
+    border-radius: 3px;
+    border: 1px solid var(--border);
+    color: var(--amber);
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    color: inherit;
+  }
+  .kw { color: #a78bfa; }
+  .fn { color: #67e8f9; }
+  .str { color: var(--amber); }
+  .cm { color: #3d5266; font-style: italic; }
+  .num { color: var(--green); }
+  .tp { color: #f0abfc; }
+  .op { color: #64748b; }
+  .pr { color: var(--cyan); }
+
+  /* ===== PYRAMID ===== */
+  .pyramid {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    margin: 32px 0;
+    padding: 0;
+  }
+  .pyr-level {
+    text-align: center;
+    padding: 18px 28px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 500;
+    transition: all 0.3s ease;
+    cursor: default;
+    position: relative;
+  }
+  .pyr-level:hover { transform: scale(1.02); }
+  .pyr-level .pyr-title {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+  .pyr-level .pyr-desc {
+    font-size: 12px;
+    margin-top: 4px;
+    opacity: 0.7;
+  }
+  .pyr-l4 {
+    width: 35%;
+    background: linear-gradient(135deg, #1e1b4b, #312e81);
+    border: 1px solid var(--violet-dim);
+    color: var(--violet);
+  }
+  .pyr-l3 {
+    width: 50%;
+    background: linear-gradient(135deg, #1a2332, #1e3a5f);
+    border: 1px solid rgba(59,130,246,0.2);
+    color: var(--blue);
+  }
+  .pyr-l2 {
+    width: 68%;
+    background: linear-gradient(135deg, #1c2314, #2d3a1a);
+    border: 1px solid rgba(52,211,153,0.2);
+    color: var(--green);
+  }
+  .pyr-l1 {
+    width: 88%;
+    background: linear-gradient(135deg, #1a1a12, #2d2d1a);
+    border: 1px solid rgba(251,191,36,0.2);
+    color: var(--amber);
+  }
+  .pyr-arrow {
+    color: var(--text-dim);
+    font-family: var(--mono);
+    font-size: 14px;
+    opacity: 0.4;
+  }
+
+  /* ===== LAYER TABS ===== */
+  .layer-tabs {
+    display: flex;
+    gap: 4px;
+    margin: 16px 0 0;
+    border-bottom: 1px solid var(--border);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .layer-tabs::-webkit-scrollbar { display: none; }
+  .layer-tab {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.05em;
+    color: var(--text-dim);
+    padding: 10px 18px;
+    cursor: pointer;
+    border: none;
+    border-bottom: 2px solid transparent;
+    background: none;
+    transition: all 0.2s ease;
+    white-space: nowrap;
+  }
+  .layer-tab:hover { color: var(--text); }
+  .layer-tab.active {
+    color: var(--text-bright);
+    border-bottom-color: var(--blue);
+  }
+  .layer-content {
+    display: none;
+    padding: 24px 0;
+  }
+  .layer-content.active { display: block; }
+
+  /* ===== TABLE ===== */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 13px;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+  }
+  th {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    font-weight: 500;
+    background: var(--bg-card);
+  }
+  tr:hover td { background: rgba(59,130,246,0.03); }
+  td code { font-size: 11px; }
+
+  /* ===== CARDS GRID ===== */
+  .card-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 14px;
+    margin: 20px 0;
+  }
+  .card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 20px 24px;
+    transition: border-color 0.3s ease;
+  }
+  .card:hover { border-color: rgba(59,130,246,0.4); }
+  .card h4 {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-bright);
+    margin-bottom: 10px;
+  }
+  .card p, .card .inner { font-size: 13px; color: var(--text-dim); margin: 0; line-height: 1.65; }
+
+  /* ===== FLOW ===== */
+  .flow {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 16px 0;
+    padding: 20px 24px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+  .flow-step {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-bright);
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    padding: 8px 14px;
+    border-radius: 4px;
+    white-space: nowrap;
+  }
+  .flow-step.hl {
+    border-color: var(--blue);
+    background: var(--blue-glow);
+    color: var(--blue);
+  }
+  .flow-arrow { color: var(--text-dim); font-family: var(--mono); font-size: 12px; }
+
+  /* ===== GATE SYSTEM ===== */
+  .gate-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 16px 0;
+  }
+  .gate {
+    display: grid;
+    grid-template-columns: 160px 1fr 100px;
+    gap: 16px;
+    align-items: center;
+    padding: 14px 20px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg-card);
+    font-size: 13px;
+  }
+  .gate-name {
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-bright);
+  }
+  .gate-desc { color: var(--text-dim); }
+  .gate-cost {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--green);
+    text-align: right;
+    padding: 4px 10px;
+    border: 1px solid rgba(52,211,153,0.2);
+    border-radius: 3px;
+    background: rgba(52,211,153,0.05);
+  }
+
+  /* ===== TAKEAWAYS ===== */
+  .takeaways {
+    display: grid;
+    gap: 12px;
+    margin: 20px 0;
+  }
+  .takeaway {
+    display: grid;
+    grid-template-columns: 40px 1fr;
+    gap: 16px;
+    align-items: start;
+    padding: 20px 24px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    border-left: 2px solid var(--blue);
+    transition: all 0.3s ease;
+  }
+  .takeaway:hover {
+    border-left-color: var(--amber);
+    background: rgba(12,17,24,0.95);
+  }
+  .takeaway-num {
+    font-family: var(--serif);
+    font-size: 26px;
+    color: var(--blue-dim);
+    text-align: center;
+    font-style: italic;
+  }
+  .takeaway h4 {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--text-bright);
+    margin-bottom: 6px;
+  }
+  .takeaway p {
+    font-size: 12.5px;
+    color: var(--text-dim);
+    margin: 0;
+    line-height: 1.6;
+  }
+
+  /* ===== ARCH DIAGRAM ===== */
+  .arch-diagram {
+    padding: 28px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    margin: 20px 0;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 2;
+    overflow-x: auto;
+  }
+  .arch-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 6px 12px;
+    border-radius: 4px;
+    margin: 2px 0;
+  }
+  .arch-tag {
+    min-width: 180px;
+    font-weight: 500;
+    padding: 4px 12px;
+    border-radius: 3px;
+    font-size: 11px;
+  }
+  .arch-val {
+    color: var(--text-dim);
+    font-size: 12px;
+  }
+
+  /* ===== BADGE ===== */
+  .badge {
+    display: inline-block;
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.06em;
+    padding: 3px 10px;
+    border-radius: 3px;
+  }
+  .badge.blue { background: var(--blue-dim); color: #93c5fd; }
+  .badge.green { background: var(--green-dim); color: #6ee7b7; }
+  .badge.amber { background: var(--amber-dim); color: #fde68a; }
+  .badge.violet { background: var(--violet-dim); color: #c4b5fd; }
+
+  /* ===== RESPONSIVE ===== */
+  @media (max-width: 768px) {
+    .container { padding: 0 16px; }
+    header { padding: 28px 0 20px; }
+    header h1 { font-size: 1.7rem; }
+    section { padding: 32px 0; }
+    pre { padding: 14px; font-size: 11px; }
+    .card-grid { grid-template-columns: 1fr; }
+    .pyr-level { width: auto !important; min-width: 80%; }
+    .gate { grid-template-columns: 1fr; gap: 4px; padding: 14px; }
+    .gate-name { min-width: auto; }
+    .takeaway { grid-template-columns: 32px 1fr; padding: 16px; }
+    .takeaway-num { font-size: 22px; }
+    table { display: block; overflow-x: auto; }
+    .flow { padding: 14px; overflow-x: auto; }
+  }
+
+  /* ===== EXPANDABLE ===== */
+  details {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    margin: 12px 0;
+    background: var(--bg-card);
+    transition: border-color 0.3s ease;
+  }
+  details[open] { border-color: rgba(59,130,246,0.4); }
+  summary {
+    padding: 14px 20px;
+    cursor: pointer;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--text);
+    font-weight: 500;
+    user-select: none;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    transition: color 0.2s ease;
+  }
+  summary:hover { color: var(--blue); }
+  summary::before {
+    content: '▸';
+    color: var(--text-dim);
+    display: inline-block;
+    transition: transform 0.2s ease;
+  }
+  details[open] summary::before {
+    transform: rotate(90deg);
+    color: var(--blue);
+  }
+  details .content {
+    padding: 0 20px 18px;
+  }
+</style>
+</head>
+<body>
+
+<div class="container">
+  <header>
+    <div class="header-meta">
+      <span>services/compact/</span>
+      <span>services/SessionMemory/</span>
+      <span>services/autoDream/</span>
+    </div>
+    <h1>上下文<em>管理</em></h1>
+    <p class="header-sub">四层架构：从每轮的微紧凑，到跨会话记忆合并。分级处理，从便宜到昂贵。</p>
+  </header>
+</div>
+
+<nav class="nav-bar">
+  <div class="container" style="max-width:1060px;padding:0 28px;">
+    <a href="#overview" class="nav-link">架构总览</a>
+    <a href="#layers" class="nav-link">四层详解</a>
+    <a href="#session-memory" class="nav-link">Session Memory</a>
+    <a href="#cleanup" class="nav-link">Compact 清理</a>
+    <a href="#grouping" class="nav-link">API Round 分组</a>
+    <a href="#invariants" class="nav-link">不变式</a>
+    <a href="#patterns-cm" class="nav-link">模式总结</a>
+  </div>
+</nav>
+
+<!-- ============================================ -->
+<!-- 1. 四层架构总览 -->
+<!-- ============================================ -->
+<section id="overview">
+  <div class="container">
+    <div class="section-label">01 — Architecture Overview</div>
+    <h2>四层架构总览</h2>
+    <p>从每轮自动清理（0 API）到跨会话合并（1 API），按上下文压力分级触发。</p>
+
+    <div class="pyramid">
+      <div class="pyr-level pyr-l4">
+        <div class="pyr-title">Layer 4 · AutoDream</div>
+        <div class="pyr-desc">后台整合 · 跨 session · 1 API call · 24h+5sessions 门控</div>
+      </div>
+      <div class="pyr-arrow">↓</div>
+      <div class="pyr-level pyr-l3">
+        <div class="pyr-title">Layer 3 · Compact</div>
+        <div class="pyr-desc">结构化摘要 · Full/Partial/SM-Compact · 1 API call</div>
+      </div>
+      <div class="pyr-arrow">↓</div>
+      <div class="pyr-level pyr-l2">
+        <div class="pyr-title">Layer 2 · AutoCompact</div>
+        <div class="pyr-desc">上下文压力触发 · 有效窗口 ~90% · 电路断路器 3 次</div>
+      </div>
+      <div class="pyr-arrow">↓</div>
+      <div class="pyr-level pyr-l1">
+        <div class="pyr-title">Layer 1 · Microcompact</div>
+        <div class="pyr-desc">时间触发 · 缓存编辑 · 0 API calls · 每轮自动</div>
+      </div>
+    </div>
+
+    <div class="flow">
+      <span class="badge amber">0 API</span>
+      <span class="flow-step">Microcompact</span>
+      <span class="flow-arrow">→</span>
+      <span class="badge blue">0 API</span>
+      <span class="flow-step">Session Memory 提取</span>
+      <span class="flow-arrow">→</span>
+      <span class="badge violet">1 API</span>
+      <span class="flow-step">AutoCompact</span>
+      <span class="flow-arrow">→</span>
+      <span class="badge green">1 API</span>
+      <span class="flow-step hl">AutoDream</span>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================ -->
+<!-- 2. 四层详解 -->
+<!-- ============================================ -->
+<section id="layers">
+  <div class="container">
+    <div class="section-label">02 — Deep Dive</div>
+    <h2>四层详解</h2>
+
+    <div class="layer-tabs" id="layerTabs">
+      <button class="layer-tab active" data-layer="l1">Layer 1 · Microcompact</button>
+      <button class="layer-tab" data-layer="l2">Layer 2 · AutoCompact</button>
+      <button class="layer-tab" data-layer="l3">Layer 3 · Compact</button>
+      <button class="layer-tab" data-layer="l4">Layer 4 · AutoDream</button>
+    </div>
+
+    <!-- L1: Microcompact -->
+    <div class="layer-content active" id="layer-l1">
+      <div class="card-grid">
+        <div class="card">
+          <h4>Time-based Microcompact</h4>
+          <p style="font-size:13px;color:var(--text-dim);margin:0;">gap 超过阈值 → 服务器缓存已过期 → 清空旧 tool result 内容，保留最近 N 个。</p>
+          <p style="font-size:12px;color:var(--text-dim);margin-top:8px;font-family:var(--mono);color:var(--amber);">
+            触发: 距上次 assistant &gt; gapThreshold min
+          </p>
+        </div>
+        <div class="card">
+          <h4>Cached Microcompact (ant only)</h4>
+          <p style="font-size:13px;color:var(--text-dim);margin:0;">通过 API <code>cache_edits</code> 删除 tool result，不影响缓存前缀。不修改 messages 内容。</p>
+          <p style="font-size:12px;color:var(--text-dim);margin-top:8px;font-family:var(--mono);color:var(--blue);">
+            触发: compactable tool 超过阈值
+          </p>
+        </div>
+      </div>
+
+      <h5 style="font-family:var(--mono);font-size:10px;letter-spacing:0.1em;text-transform:uppercase;color:var(--text-dim);margin:20px 0 12px;">COMPACTABLE_TOOLS 白名单</h5>
+      <div class="arch-diagram">
+        <div class="arch-row">
+          <span class="arch-val" style="color:var(--amber)">FileRead</span>
+          <span class="arch-val" style="color:var(--amber)">Bash/PowerShell</span>
+          <span class="arch-val" style="color:var(--amber)">Grep</span>
+          <span class="arch-val" style="color:var(--amber)">Glob</span>
+          <span class="arch-val" style="color:var(--amber)">WebSearch</span>
+          <span class="arch-val" style="color:var(--amber)">WebFetch</span>
+          <span class="arch-val" style="color:var(--amber)">FileEdit/FileWrite</span>
+        </div>
+      </div>
+
+      <details>
+        <summary>Time-based MC 核心代码</summary>
+        <div class="content">
+          <pre data-lang="typescript"><code><span class="cm">// 清空不在 keepSet 中的旧 tool results</span>
+<span class="kw">const</span> keepRecent = <span class="fn">Math.max</span>(<span class="num">1</span>, config.keepRecent)
+<span class="kw">const</span> keepSet = <span class="kw">new</span> <span class="tp">Set</span>(compactableIds.<span class="fn">slice</span>(-keepRecent))
+<span class="kw">const</span> clearSet = <span class="kw">new</span> <span class="tp">Set</span>(compactableIds.<span class="fn">filter</span>(<span class="pr">id</span> <span class="op">=&gt;</span> <span class="op">!</span>keepSet.<span class="fn">has</span>(id)))
+
+<span class="cm">// 清空内容占位符</span>
+<span class="kw">const</span> CLEARED = <span class="str">'[Old tool result content cleared]'</span></code></pre>
+        </div>
+      </details>
+    </div>
+
+    <!-- L2: AutoCompact -->
+    <div class="layer-content" id="layer-l2">
+      <h5 style="font-family:var(--mono);font-size:10px;letter-spacing:0.1em;text-transform:uppercase;color:var(--text-dim);margin:0 0 16px;">上下文窗口计算</h5>
+      <pre data-lang="typescript"><code><span class="cm">// 有效上下文窗口 = 模型总窗口 - 预留 20K tokens (给压缩摘要输出)</span>
+<span class="kw">function</span> <span class="fn">getEffectiveContextWindowSize</span>(model: <span class="tp">string</span>): <span class="tp">number</span> {
+  <span class="kw">const</span> reserved = <span class="fn">Math.min</span>(<span class="fn">getMaxOutputTokens</span>(model), <span class="num">20_000</span>)
+  <span class="kw">const</span> window = <span class="fn">getContextWindowForModel</span>(model, <span class="fn">getSdkBetas</span>())
+  <span class="kw">return</span> window - reserved          <span class="cm">// e.g. 200K - 20K = 180K</span>
+}
+
+<span class="cm">// 触发阈值 = effectiveWindow - 13,000</span>
+<span class="kw">const</span> AUTOCOMPACT_BUFFER_TOKENS = <span class="num">13_000</span>
+
+<span class="cm">// ~90%+ 上下文使用量触发</span>
+<span class="kw">const</span> autoCompactThreshold = effectiveWindow - <span class="num">13_000</span>
+
+<span class="cm">// 电路断路器: 连续 3 次失败后停止重试</span>
+<span class="kw">const</span> MAX_CONSECUTIVE_AUTOCOMPACT_FAILURES = <span class="num">3</span></code></pre>
+
+      <div class="arch-diagram">
+        <div class="arch-row" style="background:rgba(251,191,36,0.05);border-left:2px solid var(--amber);">
+          <span class="arch-tag" style="background:rgba(251,191,36,0.1);color:var(--amber)">blocking limit</span>
+          <span class="arch-val">window - 3,000 (手动压缩缓冲)</span>
+        </div>
+        <div class="arch-row">
+          <span class="arch-tag" style="background:rgba(248,113,113,0.1);color:var(--red)">error threshold</span>
+          <span class="arch-val">window - 20,000</span>
+        </div>
+        <div class="arch-row">
+          <span class="arch-tag" style="background:rgba(251,191,36,0.05);color:var(--amber)">warning threshold</span>
+          <span class="arch-val">window - 20,000</span>
+        </div>
+        <div class="arch-row" style="background:rgba(59,130,246,0.05);border-left:2px solid var(--blue);">
+          <span class="arch-tag" style="background:rgba(59,130,246,0.1);color:var(--blue)">autocompact ✦</span>
+          <span class="arch-val">window - 13,000 ← 触发点</span>
+        </div>
+        <div class="arch-row">
+          <span class="arch-tag" style="background:rgba(52,211,153,0.05);color:var(--green)">normal</span>
+          <span class="arch-val">&lt; autoCompactThreshold</span>
+        </div>
+      </div>
+
+      <p style="font-size:12px;color:var(--text-dim);margin-top:8px;">
+        <span class="badge amber">关键数据</span> 曾有 1,279 个 session 连续 50–3,272 次 autocompact 失败，每秒约 250K 无效 API 调用。
+      </p>
+    </div>
+
+    <!-- L3: Compact -->
+    <div class="layer-content" id="layer-l3">
+      <h5 style="font-family:var(--mono);font-size:10px;letter-spacing:0.1em;text-transform:uppercase;color:var(--text-dim);margin:0 0 16px;">三种 Compact 模式</h5>
+      <table>
+        <thead>
+          <tr>
+            <th>模式</th>
+            <th>触发</th>
+            <th>范围</th>
+            <th>特色</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>Full Compact</code></td>
+            <td>手动 /compact 或自动</td>
+            <td>全部消息</td>
+            <td>9 个结构化部分</td>
+          </tr>
+          <tr>
+            <td><code>Partial Compact</code></td>
+            <td>只压缩中间段</td>
+            <td>保留前后</td>
+            <td>up_to / from 两种方向</td>
+          </tr>
+          <tr>
+            <td><code>SM-Compact</code></td>
+            <td>Session Memory 自动</td>
+            <td>lastSummarizedMessageId 之后</td>
+            <td>用记忆文件做素材，0额外API</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h5 style="font-family:var(--mono);font-size:10px;letter-spacing:0.1em;text-transform:uppercase;color:var(--text-dim);margin:24px 0 12px;"> Full Compact 9 部分输出结构</h5>
+      <div class="arch-diagram">
+        <div class="arch-row"><span class="arch-val" style="color:var(--amber)">1</span> <span class="arch-val">Primary Request and Intent</span></div>
+        <div class="arch-row"><span class="arch-val" style="color:var(--amber)">2</span> <span class="arch-val">Key Technical Concepts</span></div>
+        <div class="arch-row"><span class="arch-val" style="color:var(--amber)">3</span> <span class="arch-val">Files and Code Sections (含完整代码片段)</span></div>
+        <div class="arch-row"><span class="arch-val" style="color:var(--amber)">4</span> <span class="arch-val">Errors and fixes</span></div>
+        <div class="arch-row"><span class="arch-val" style="color:var(--amber)">5</span> <span class="arch-val">Problem Solving</span></div>
+        <div class="arch-row"><span class="arch-val" style="color:var(--amber)">6</span> <span class="arch-val">All user messages (非 tool result)</span></div>
+        <div class="arch-row"><span class="arch-val" style="color:var(--amber)">7</span> <span class="arch-val">Pending Tasks</span></div>
+        <div class="arch-row"><span class="arch-val" style="color:var(--amber)">8</span> <span class="arch-val">Current Work (含文件名和代码)</span></div>
+        <div class="arch-row"><span class="arch-val" style="color:var(--amber)">9</span> <span class="arch-val">Optional Next Step (含原文引用)</span></div>
+      </div>
+
+      <details>
+        <summary>分析块 vs 摘要块模式</summary>
+        <div class="content">
+          <pre data-lang="typescript"><code><span class="cm">// 模型的 <analysis> 是草稿本，不保留给用户</span>
+<span class="cm">// <summary> 才是真正注入上下文的精华</span>
+<span class="kw">function</span> <span class="fn">formatCompactSummary</span>(summary: <span class="tp">string</span>): <span class="tp">string</span> {
+  <span class="cm">// 移除 analysis 草稿</span>
+  summary = summary.<span class="fn">replace</span>(<span class="str">/&lt;analysis&gt;[\s\S]*?&lt;\/analysis&gt;/</span>, <span class="str">''</span>)
+  <span class="cm">// 提取 summary 内容，换上可读标题</span>
+  <span class="kw">const</span> match = summary.<span class="fn">match</span>(<span class="str">/&lt;summary&gt;([\s\S]*?)&lt;\/summary&gt;/</span>)
+  <span class="kw">if</span> (match) {
+    summary = summary.<span class="fn">replace</span>(<span class="str">/&lt;summary&gt;[\s\S]*?&lt;\/summary&gt;/</span>,
+      <span class="str">`Summary:\n${match[1].trim()}`</span>)
+  }
+  <span class="kw">return</span> summary.<span class="fn">trim</span>()
+}</code></pre>
+        </div>
+      </details>
+    </div>
+
+    <!-- L4: AutoDream -->
+    <div class="layer-content" id="layer-l4">
+      <h5 style="font-family:var(--mono);font-size:10px;letter-spacing:0.1em;text-transform:uppercase;color:var(--text-dim);margin:0 0 16px;">门控系统: 从便宜到昂贵 (cheapest first)</h5>
+
+      <div class="gate-list">
+        <div class="gate">
+          <div class="gate-name">1. Time gate</div>
+          <div class="gate-desc">距上次 consolidation &gt; 24h（一个 stat 调用）</div>
+          <div class="gate-cost">1 stat</div>
+        </div>
+        <div class="gate">
+          <div class="gate-name">2. Scan throttle</div>
+          <div class="gate-desc">上次扫描 &lt; 10min 跳过（避免重复扫描目录）</div>
+          <div class="gate-cost">内存检查</div>
+        </div>
+        <div class="gate">
+          <div class="gate-name">3. Session gate</div>
+          <div class="gate-desc">新 session 数 &gt; 5 （扫描 touched transcripts）</div>
+          <div class="gate-cost">目录扫描</div>
+        </div>
+        <div class="gate">
+          <div class="gate-name">4. Lock</div>
+          <div class="gate-desc">文件锁 — 防止并发 consolidation 冲突</div>
+          <div class="gate-cost">文件系统</div>
+        </div>
+      </div>
+
+      <details>
+        <summary>执行流程</summary>
+        <div class="content">
+          <pre data-lang="typescript"><code><span class="cm">// 所有门通过 → fork agent 执行 consolidation</span>
+<span class="kw">const</span> result = <span class="kw">await</span> <span class="fn">runForkedAgent</span>({
+  promptMessages: [<span class="fn">createUserMessage</span>({ content: prompt })],
+  canUseTool: <span class="fn">createAutoMemCanUseTool</span>(memoryRoot),
+  querySource: <span class="str">'auto_dream'</span>,
+  skipTranscript: <span class="kw">true</span>,       <span class="cm">// 不写入 transcripts</span>
+  overrides: { abortController },
+})
+
+<span class="fn">completeDreamTask</span>(taskId, setAppState)</code></pre>
+        </div>
+      </details>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================ -->
+<!-- 3. Session Memory -->
+<!-- ============================================ -->
+<section id="session-memory">
+  <div class="container">
+    <div class="section-label">03 — Session Memory</div>
+    <h2>Session Memory: 持续记忆</h2>
+    <p>注册为 Post-Sampling Hook，每轮结束后异步提取，持续积累项目的上下文。</p>
+
+    <h5 style="font-family:var(--mono);font-size:10px;letter-spacing:0.1em;text-transform:uppercase;color:var(--text-dim);margin:20px 0 12px;">提取触发条件（AND / OR 组合）</h5>
+    <div class="flow">
+      <div class="flow-step hl">主线程</div>
+      <span class="flow-arrow">&</span>
+      <div class="flow-step">tokens 增长 > threshold</div>
+      <span class="flow-arrow">&</span>
+      <div class="flow-step">tool calls > threshold</div>
+      <span class="flow-arrow">or</span>
+      <div class="flow-step">最后 turn 无 tool call</div>
+    </div>
+
+    <div class="card-grid">
+      <div class="card">
+        <h4>配置 (GrowthBook 远程)</h4>
+        <div class="inner" style="margin-top:8px;">
+          <div style="display:flex;justify-content:space-between;margin:4px 0;">
+            <span style="font-family:var(--mono);font-size:11px;color:var(--amber)">minimumMessageTokensToInit</span>
+          </div>
+          <div style="display:flex;justify-content:space-between;margin:4px 0;">
+            <span style="font-family:var(--mono);font-size:11px;color:var(--amber)">minimumTokensBetweenUpdate</span>
+          </div>
+          <div style="display:flex;justify-content:space-between;margin:4px 0;">
+            <span style="font-family:var(--mono);font-size:11px;color:var(--amber)">toolCallsBetweenUpdates</span>
+          </div>
+        </div>
+        <p style="font-size:11px;color:var(--text-dim);margin-top:8px;">默认值: 10K tokens between updates</p>
+      </div>
+      <div class="card">
+        <h4>执行管线</h4>
+        <div class="inner" style="margin-top:8px;">
+          <div style="font-family:var(--mono);font-size:11px;line-height:2;color:var(--text-dim);">
+            应提取? → markExtractionStarted<br>
+            → setupSessionMemoryFile (mkdir, create, read)<br>
+            → <span style="color:var(--cyan)">runForkedAgent</span> (querySource: session_memory)<br>
+            → 只有 FileEdit 权限<br>
+            → 更新 memory 文件<br>
+            → markExtractionCompleted
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <h4>Safety Constraints</h4>
+        <pre data-lang="typescript" style="margin:8px 0 0;font-size:10px;"><code><span class="cm">// 限制此 fork agent 只能用 Edit，且只能编辑 memory 文件</span>
+<span class="kw">function</span> <span class="fn">createMemoryFileCanUseTool</span>(memoryPath: <span class="tp">string</span>): <span class="tp">CanUseToolFn</span> {
+  <span class="kw">return</span> <span class="kw">async</span> (tool, input) <span class="op">=&gt;</span> {
+    <span class="kw">if</span> (tool.name !== FILE_EDIT_TOOL_NAME) <span class="kw">return</span> <span class="fn">deny</span>(...)
+    <span class="kw">if</span> (input.file_path !== memoryPath) <span class="kw">return</span> <span class="fn">deny</span>(...)
+    <span class="kw">return</span> <span class="fn">allow</span>()
+  }
+}</code></pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================ -->
+<!-- 4. Post-Compact 清理 -->
+<!-- ============================================ -->
+<section id="cleanup">
+  <div class="container">
+    <div class="section-label">04 — Post-Compact Cleanup</div>
+    <h2>压缩后的完整清理</h2>
+    <p>上下文压缩后必须同步清理所有依赖该上下文的缓存和追踪状态。</p>
+
+    <pre data-lang="typescript"><code><span class="kw">function</span> <span class="fn">runPostCompactCleanup</span>(querySource?: <span class="tp">QuerySource</span>): <span class="tp">void</span> {
+  <span class="fn">resetMicrocompactState</span>()        <span class="cm">// tool result 追踪</span>
+  <span class="fn">resetContextCollapse</span>()          <span class="cm">// 上下文折叠状态</span>
+  getUserContext.<span class="pr">cache</span>.<span class="fn">clear</span>()     <span class="cm">// CLAUDE.md 缓存</span>
+  <span class="fn">resetGetMemoryFilesCache</span>(<span class="str">'compact'</span>) <span class="cm">// 内存文件单次 hook</span>
+  <span class="fn">clearSystemPromptSections</span>()     <span class="cm">// 系统提示缓存</span>
+  <span class="fn">clearClassifierApprovals</span>()      <span class="cm">// 分类器审批</span>
+  <span class="fn">clearSpeculativeChecks</span>()        <span class="cm">// 推测许可</span>
+  <span class="fn">clearBetaTracingState</span>()         <span class="cm">// tracing 状态</span>
+  <span class="fn">clearSessionMessagesCache</span>()     <span class="cm">// 会话消息缓存</span>
+}</code></pre>
+
+    <div class="card" style="margin-top:16px;border-left:2px solid var(--amber);">
+      <h4 style="color:var(--amber);">关键：子 agent 压缩时不清主线程状态</h4>
+      <p style="font-size:13px;color:var(--text-dim);margin-top:6px;line-height:1.7;">
+        <code>querySource === 'repl_main_thread'</code> 才清理。子 agent 和主线程是同一进程，共享模块级状态。如果子 agent 压缩后清理了主线程的 <code>getUserContext</code> 缓存或 <code>context-collapse</code> store，主线程的上下文会被破坏。
+      </p>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================ -->
+<!-- 5. API Round 分组 -->
+<!-- ============================================ -->
+<section id="grouping">
+  <div class="container">
+    <div class="section-label">05 — Message Grouping</div>
+    <h2>API Round 分组</h2>
+    <p>按 <code>message.id</code> 变化分界，而非人类消息。这样单次 agentic session 也能分片压缩。</p>
+
+    <pre data-lang="typescript"><code><span class="kw">function</span> <span class="fn">groupMessagesByApiRound</span>(messages: <span class="tp">Message</span>[]): <span class="tp">Message</span>[][] {
+  <span class="kw">const</span> groups: <span class="tp">Message</span>[][] = []
+  <span class="kw">let</span> lastAssistantId: <span class="tp">string</span> <span class="op">|</span> <span class="tp">undefined</span>
+  <span class="kw">let</span> current: <span class="tp">Message</span>[] = []
+
+  <span class="kw">for</span> (<span class="kw">const</span> msg <span class="kw">of</span> messages) {
+    <span class="kw">if</span> (msg.type === <span class="str">'assistant'</span> &&
+        msg.message.id !== lastAssistantId &&
+        current.length > <span class="num">0</span>) {
+      groups.<span class="fn">push</span>(current)        <span class="cm">// 新 round 开始</span>
+      current = [msg]
+    } <span class="kw">else</span> {
+      current.<span class="fn">push</span>(msg)
+    }
+    <span class="kw">if</span> (msg.type === <span class="str">'assistant'</span>) {
+      lastAssistantId = msg.message.id
+    }
+  }
+  <span class="kw">if</span> (current.length > <span class="num">0</span>) groups.<span class="fn">push</span>(current)
+  <span class="kw">return</span> groups
+}</code></pre>
+
+    <div class="arch-diagram">
+      <div class="arch-row">
+        <span class="arch-val" style="color:var(--text-dim);min-width:60px;">Round 1</span>
+        <span class="arch-val" style="color:var(--blue);">user → assistant(id=A) → tool_use</span>
+      </div>
+      <div class="arch-row">
+        <span class="arch-val" style="color:var(--text-dim);min-width:60px;">Round 1</span>
+        <span class="arch-val" style="color:var(--cyan);">user → tool_result</span>
+      </div>
+      <div class="arch-row" style="border-top:1px dashed #30425a;margin-top:4px;padding-top:8px;">
+        <span class="arch-val" style="color:var(--text-dim);min-width:60px;">Round 2</span>
+        <span class="arch-val" style="color:var(--blue);">user → assistant(id=B) → tool_use</span>
+      </div>
+      <div class="arch-row">
+        <span class="arch-val" style="color:var(--text-dim);min-width:60px;">Round 2</span>
+        <span class="arch-val" style="color:var(--cyan);">user → tool_result</span>
+      </div>
+      <div class="arch-row">
+        <span class="arch-val" style="color:var(--text-dim);min-width:60px;">Round 3</span>
+        <span class="arch-val" style="color:var(--green);">user → assistant(id=C) → text only</span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================ -->
+<!-- 6. API 不变式保护 -->
+<!-- ============================================ -->
+<section id="invariants">
+  <div class="container">
+    <div class="section-label">06 — API Invariants</div>
+    <h2>API 不变式保护</h2>
+    <p>压缩后必须保持 tool_use/tool_result 配对完整 和 thinking 块不丢。</p>
+
+    <pre data-lang="typescript"><code><span class="cm">// 向后扩展直到找到所有 tool use 依赖</span>
+<span class="kw">function</span> <span class="fn">adjustIndexToPreserveAPIInvariants</span>(
+  messages: <span class="tp">Message</span>[],
+  startIndex: <span class="tp">number</span>,
+): <span class="tp">number</span> {
+  <span class="cm">// Step 1: 向后找，确保所有 tool_result 都有匹配的 tool_use</span>
+  <span class="kw">for</span> (<span class="kw">let</span> i = adjustedIndex - <span class="num">1</span>; i >= <span class="num">0</span> && neededToolUseIds.size > <span class="num">0</span>; i--) {
+    <span class="kw">if</span> (<span class="fn">hasToolUseWithIds</span>(message, neededToolUseIds)) {
+      adjustedIndex = i
+      neededToolUseIds.<span class="fn">delete</span>(<span class="op">...</span>)
+    }
+  }
+
+  <span class="cm">// Step 2: 向后找，确保同 message.id 的 thinking 块不被切分</span>
+  <span class="kw">for</span> (<span class="kw">let</span> i = adjustedIndex - <span class="num">1</span>; i >= <span class="num">0</span>; i--) {
+    <span class="kw">if</span> (messageIdsInKeptRange.<span class="fn">has</span>(message.message.id)) {
+      adjustedIndex = i  <span class="cm">// 保留 thinking 块</span>
+    }
+  }
+
+  <span class="kw">return</span> adjustedIndex
+}</code></pre>
+
+    <div class="card" style="margin-top:16px;border-left:2px solid var(--red);">
+      <h4 style="color:var(--red);">为什么不是硬切?</h4>
+      <p style="font-size:13px;color:var(--text-dim);margin-top:4px;">
+        如果 <code>startIndex</code> 切掉了某条 <code>tool_use</code>，但保留了它的 <code>tool_result</code>，API 会报错。所以必须向后扩展到包含所有依赖的 tool_use 块。thinking 块同理 — streaming 时 thinking 和 tool_use 分开在不同 message 中，但共享 <code>message.id</code>，不能切分。
+      </p>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================ -->
+<!-- 7. Token 预算控制 -->
+<!-- ============================================ -->
+<section id="token-budget">
+  <div class="container">
+    <div class="section-label">07 — Token Budget</div>
+    <h2>Token 预算双向控制</h2>
+    <p>SM-Compact 的 <code>calculateMessagesToKeepIndex()</code> 有三重约束，不够就向后扩，太多就停。</p>
+
+    <table>
+      <thead>
+        <tr><th>约束</th><th>默认值</th><th>作用</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>minTokens</code></td>
+          <td><span class="badge green">10,000</span></td>
+          <td>至少保留这么多 token 的上下文</td>
+        </tr>
+        <tr>
+          <td><code>maxTokens</code></td>
+          <td><span class="badge amber">40,000</span></td>
+          <td>最多保留，超限就停止扩展</td>
+        </tr>
+        <tr>
+          <td><code>minTextBlockMessages</code></td>
+          <td><span class="badge blue">5</span></td>
+          <td>至少保留 5 个有文本块的消息</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="flow">
+      <div class="flow-step">向后扫描消息</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step hl">tokens >= 10K</div>
+      <span class="flow-arrow">&</span>
+      <div class="flow-step hl">messages >= 5</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">✅ 停止扩展</div>
+    </div>
+
+    <div style="height:8px"></div>
+
+    <div class="flow">
+      <div class="flow-step">向后扫描消息</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">未满足 minTokens</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step hl">tokens >= 40K</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">⛔ 停止（已达 maxTokens）</div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================ -->
+<!-- 8. 模式总结 -->
+<!-- ============================================ -->
+<section id="patterns-cm">
+  <div class="container">
+    <div class="section-label">08 — Key Patterns</div>
+    <h2>最值得借鉴的 6 个模式</h2>
+
+    <div class="takeaways">
+      <div class="takeaway">
+        <div class="takeaway-num">1</div>
+        <div>
+          <h4>多级触发，从便宜到贵</h4>
+          <p>不是单一解决方案，而是根据上下文压力分级。MicroCompact (0 API, 每轮) → Session Memory (0 API, fork agent) → AutoCompact (1 API) → AutoDream (1 API, 多 session)。</p>
+        </div>
+      </div>
+      <div class="takeaway">
+        <div class="takeaway-num">2</div>
+        <div>
+          <h4>Session Memory 作为压缩素材</h4>
+          <p>持续积累的结构化记忆可以作为压缩的免费素材源。SM-Compact 不花额外 API call，利用已有的记忆文件生成摘要。</p>
+        </div>
+      </div>
+      <div class="takeaway">
+        <div class="takeaway-num">3</div>
+        <div>
+          <h4>Message 按 API Round 分组</h4>
+          <p>分组粒度对齐真实的 API 轮次（message.id），而非用户交互轮次。单次 agentic session 也能有效分片。</p>
+        </div>
+      </div>
+      <div class="takeaway">
+        <div class="takeaway-num">4</div>
+        <div>
+          <h4>时间触发的微紧凑</h4>
+          <p>利用已知的缓存失效窗口（gap 超过阈值 → 缓存过期），在合适时机主动清理旧 tool results，不用等缓存断了再补。</p>
+        </div>
+      </div>
+      <div class="takeaway">
+        <div class="takeaway-num">5</div>
+        <div>
+          <h4>API 不变式保护</h4>
+          <p>任何消息压缩都要保护 tool_use/tool_result 配对和 thinking 块完整性。向后扩展到包含所有依赖，而非硬切。</p>
+        </div>
+      </div>
+      <div class="takeaway">
+        <div class="takeaway-num">6</div>
+        <div>
+          <h4>Token 预算双向控制</h4>
+          <p>minTokens (10K), maxTokens (40K), minTextBlockMessages (5) 三重约束。不够就向后扩，太多就停，确保后文有足够的 token 空间。</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer style="padding:36px 0;text-align:center;">
+  <p style="font-family:var(--mono);font-size:10px;color:var(--text-dim);letter-spacing:0.08em;text-transform:uppercase;">
+    ◆ 源码: services/compact/ · services/SessionMemory/ · services/autoDream/ ◆ 2026-03-31
+  </p>
+</footer>
+
+<script>
+  // Layer tabs switching
+  const tabs = document.querySelectorAll('.layer-tab');
+  const layers = document.querySelectorAll('.layer-content');
+
+  tabs.forEach(tab => {
+    tab.addEventListener('click', () => {
+      tabs.forEach(t => t.classList.remove('active'));
+      layers.forEach(l => l.classList.remove('active'));
+      tab.classList.add('active');
+      const layer = document.getElementById('layer-' + tab.dataset.layer);
+      if (layer) layer.classList.add('active');
+    });
+  });
+
+  // Smooth scroll
+  document.querySelectorAll('.nav-link').forEach(link => {
+    link.addEventListener('click', e => {
+      e.preventDefault();
+      const target = document.querySelector(link.getAttribute('href'));
+      if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  });
+
+  // Active nav on scroll
+  const sections = document.querySelectorAll('section[id]');
+  const navLinks = document.querySelectorAll('.nav-link');
+  const observer = new IntersectionObserver(entries => {
+    entries.forEach(entry => {
+      if (entry.isIntersecting) {
+        const id = entry.target.id;
+        navLinks.forEach(link => {
+          const match = link.getAttribute('href') === '#' + id;
+          link.style.color = match ? 'var(--blue)' : '';
+        });
+      }
+    });
+  }, { rootMargin: '-20% 0px -70% 0px' });
+  sections.forEach(s => observer.observe(s));
+</script>
+</body>
+</html>

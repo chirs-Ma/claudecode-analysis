@@ -1,0 +1,866 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>状态管理 + 命令 + 技能 + 钩子 — 源码分析</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&family=Instrument+Sans:wght@400;500;600;700;800&family=EB+Garamond:ital,wght@0,400;0,600;1,400&display=swap');
+
+  :root {
+    --bg: #090b0e;
+    --bg-card: #0e1218;
+    --bg-elevated: #131a24;
+    --bg-code: #0a0f16;
+    --border: #1a2230;
+    --border-active: #2dd4bf;
+    --teal: #2dd4bf;
+    --teal-dim: #115e59;
+    --teal-glow: rgba(45,212,191,0.12);
+    --amber: #fbbf24;
+    --green: #34d399;
+    --green-dim: #065f46;
+    --red: #fb7185;
+    --blue: #60a5fa;
+    --violet: #a78bfa;
+    --text: #c8d6e5;
+    --text-dim: #5a6f80;
+    --text-bright: #e8f0f8;
+    --mono: 'JetBrains Mono', monospace;
+    --sans: 'Instrument Sans', system-ui, sans-serif;
+    --serif: 'EB Garamond', Georgia, serif;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 14.5px;
+    line-height: 1.7;
+    -webkit-font-smoothing: antialiased;
+  }
+  body::before {
+    content: '';
+    position: fixed;
+    bottom: -20%;
+    left: -10%;
+    width: 60%;
+    height: 60%;
+    background: radial-gradient(ellipse, rgba(45,212,191,0.04) 0%, transparent 70%);
+    pointer-events: none;
+  }
+
+  .container { max-width: 1060px; margin: 0 auto; padding: 0 28px; }
+
+  header {
+    padding: 56px 0 40px;
+    border-bottom: 1px solid var(--border);
+    position: relative;
+  }
+  header::after {
+    content: '';
+    position: absolute;
+    bottom: -1px;
+    right: 0;
+    width: 200px;
+    height: 1px;
+    background: linear-gradient(to left, var(--teal), transparent);
+  }
+  .header-meta {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--text-dim);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    margin-bottom: 20px;
+    display: flex;
+    gap: 18px;
+    flex-wrap: wrap;
+  }
+  header h1 {
+    font-family: var(--serif);
+    font-size: clamp(1.8rem, 3.8vw, 3rem);
+    font-weight: 400;
+    color: var(--text-bright);
+    line-height: 1.1;
+  }
+  header h1 em {
+    font-style: italic;
+    color: var(--teal);
+  }
+  .header-sub {
+    margin-top: 12px;
+    color: var(--text-dim);
+    max-width: 580px;
+    font-size: 15px;
+  }
+
+  .nav-bar {
+    position: sticky;
+    top: 0;
+    background: rgba(9,11,14,0.94);
+    backdrop-filter: blur(10px);
+    z-index: 100;
+    border-bottom: 1px solid var(--border);
+  }
+  .nav-bar .container {
+    display: flex;
+    overflow-x: auto;
+    gap: 2px;
+    padding: 8px 0;
+    scrollbar-width: none;
+  }
+  .nav-bar .container::-webkit-scrollbar { display: none; }
+  .nav-link {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    text-decoration: none;
+    padding: 7px 12px;
+    border-radius: 3px;
+    white-space: nowrap;
+    transition: all 0.2s ease;
+  }
+  .nav-link:hover { color: var(--teal); background: var(--teal-glow); }
+
+  section {
+    padding: 44px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .section-label {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--teal-dim);
+    margin-bottom: 8px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .section-label::before {
+    content: '';
+    width: 8px;
+    height: 1px;
+    background: var(--teal-dim);
+  }
+  section h2 {
+    font-family: var(--serif);
+    font-size: clamp(1.4rem, 2.5vw, 2rem);
+    font-weight: 400;
+    color: var(--text-bright);
+    margin-bottom: 14px;
+  }
+  section p { color: var(--text); margin-bottom: 10px; }
+
+  pre {
+    background: var(--bg-code);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 20px 24px;
+    overflow-x: auto;
+    margin: 16px 0;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.85;
+    position: relative;
+  }
+  pre::before {
+    content: attr(data-lang);
+    position: absolute;
+    top: 8px;
+    right: 12px;
+    font-family: var(--mono);
+    font-size: 9px;
+    color: var(--text-dim);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+  code {
+    font-family: var(--mono);
+    font-size: 0.86em;
+    background: var(--bg-code);
+    padding: 2px 7px;
+    border-radius: 3px;
+    border: 1px solid var(--border);
+    color: var(--amber);
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    color: inherit;
+  }
+  .kw { color: #a78bfa; }
+  .fn { color: #67e8f9; }
+  .str { color: var(--amber); }
+  .cm { color: #3d5266; font-style: italic; }
+  .num { color: var(--green); }
+  .tp { color: #f0abfc; }
+  .op { color: #64748b; }
+  .pr { color: var(--teal); }
+
+  .card-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 14px;
+    margin: 20px 0;
+  }
+  .card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 20px 24px;
+    transition: border-color 0.3s ease;
+  }
+  .card:hover { border-color: rgba(45,212,191,0.3); }
+  .card h4 {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-bright);
+    margin-bottom: 10px;
+  }
+  .card p { font-size: 13px; color: var(--text-dim); margin: 0; line-height: 1.65; }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0;
+    font-size: 13px;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+  }
+  th {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--text-dim);
+    font-weight: 500;
+    background: var(--bg-card);
+  }
+  tr:hover td { background: rgba(45,212,191,0.03); }
+
+  .flow {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 16px 0;
+    padding: 18px 22px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+  .flow-step {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-bright);
+    background: var(--bg-elevated);
+    border: 1px solid var(--border);
+    padding: 8px 14px;
+    border-radius: 4px;
+    white-space: nowrap;
+  }
+  .flow-step.hl {
+    border-color: var(--teal);
+    background: var(--teal-glow);
+    color: var(--teal);
+  }
+  .flow-arrow { color: var(--text-dim); font-family: var(--mono); font-size: 12px; }
+
+  .takeaways { display: grid; gap: 12px; margin: 20px 0; }
+  .takeaway {
+    display: grid;
+    grid-template-columns: 40px 1fr;
+    gap: 16px;
+    align-items: start;
+    padding: 20px 24px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    border-left: 2px solid var(--teal);
+    transition: all 0.3s ease;
+  }
+  .takeaway:hover {
+    border-left-color: var(--amber);
+    background: rgba(14,18,24,0.95);
+  }
+  .takeaway-num {
+    font-family: var(--serif);
+    font-size: 26px;
+    color: var(--teal-dim);
+    text-align: center;
+    font-style: italic;
+  }
+  .takeaway h4 {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--text-bright);
+    margin-bottom: 6px;
+  }
+  .takeaway p {
+    font-size: 12.5px;
+    color: var(--text-dim);
+    margin: 0;
+    line-height: 1.6;
+  }
+
+  details {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    margin: 12px 0;
+    background: var(--bg-card);
+    transition: border-color 0.3s ease;
+  }
+  details[open] { border-color: var(--teal-dim); }
+  summary {
+    padding: 14px 20px;
+    cursor: pointer;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--text);
+    font-weight: 500;
+    user-select: none;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    transition: color 0.2s ease;
+  }
+  summary:hover { color: var(--teal); }
+  summary::before {
+    content: '▸';
+    color: var(--text-dim);
+    display: inline-block;
+    transition: transform 0.2s ease;
+  }
+  details[open] summary::before {
+    transform: rotate(90deg);
+    color: var(--teal);
+  }
+  details .content { padding: 0 20px 18px; }
+
+  .badge {
+    display: inline-block;
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.06em;
+    padding: 3px 10px;
+    border-radius: 3px;
+  }
+  .badge.teal { background: #134e4a; color: #5eead4; }
+  .badge.green { background: var(--green-dim); color: #6ee7b7; }
+  .badge.amber { background: #78350f; color: #fde68a; }
+  .badge.blue { background: #1e3a5f; color: #93c5fd; }
+  .badge.violet { background: #4c1d95; color: #c4b5fd; }
+
+  .arch-diagram {
+    padding: 28px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    margin: 20px 0;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 2;
+    overflow-x: auto;
+  }
+  .arch-layer {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 14px;
+    border: 1px solid;
+    border-radius: 4px;
+    margin: 3px 0;
+  }
+  .arch-layer.l1 { border-color: rgba(45,212,191,0.3); background: rgba(45,212,191,0.04); }
+  .arch-layer.l2 { border-color: rgba(96,165,250,0.3); background: rgba(96,165,250,0.03); }
+  .arch-layer.l3 { border-color: rgba(167,139,250,0.3); background: rgba(167,139,250,0.03); }
+  .arch-label { min-width: 140px; font-weight: 500; }
+
+  .cmd-table { margin-top: 16px; }
+  .cmd-row {
+    display: flex;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    align-items: start;
+  }
+  .cmd-type {
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 600;
+    min-width: 120px;
+    padding: 4px 10px;
+    border-radius: 3px;
+    text-align: center;
+  }
+  .cmd-type.prompt { background: #134e4a; color: #5eead4; }
+  .cmd-type.local { background: #1e3a5f; color: #93c5fd; }
+  .cmd-type.jsx { background: #4c1d95; color: #c4b5fd; }
+  .cmd-detail { font-size: 13px; color: var(--text-dim); }
+
+  @media (max-width: 768px) {
+    .container { padding: 0 16px; }
+    header { padding: 28px 0 20px; }
+    header h1 { font-size: 1.6rem; }
+    section { padding: 28px 0; }
+    pre { padding: 14px; font-size: 11px; }
+    .card-grid { grid-template-columns: 1fr; }
+    .takeaway { grid-template-columns: 32px 1fr; padding: 16px; }
+    .takeaway-num { font-size: 22px; }
+    table { display: block; overflow-x: auto; }
+    .flow { padding: 14px; overflow-x: auto; }
+    .cmd-row { flex-direction: column; gap: 6px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="container">
+  <header>
+    <div class="header-meta">
+      <span>src/state/</span>
+      <span>src/commands.ts</span>
+      <span>src/skills/</span>
+      <span>src/utils/forkedAgent.ts</span>
+    </div>
+    <h1>状态 · 命令 · 技能 · 钩子</h1>
+    <p class="header-sub">极简 Store + 三范式命令 + YAML 技能 + 多层钩子系统。</p>
+  </header>
+</div>
+
+<nav class="nav-bar">
+  <div class="container" style="max-width:1060px;padding:0 28px;">
+    <a href="#store" class="nav-link">Store</a>
+    <a href="#appstate" class="nav-link">AppState</a>
+    <a href="#commands" class="nav-link">命令系统</a>
+    <a href="#skills" class="nav-link">技能系统</a>
+    <a href="#hooks" class="nav-link">钩子系统</a>
+    <a href="#forked" class="nav-link">Forked Agent</a>
+    <a href="#patterns-st" class="nav-link">模式总结</a>
+  </div>
+</nav>
+
+<!-- 1. Store -->
+<section id="store">
+  <div class="container">
+    <div class="section-label">01 — Store Abstraction</div>
+    <h2>极简 Store：30 行</h2>
+    <p>受 Redux 启发但去掉了所有样板代码。不可变更新 + 身份短路 + 外部变更回调。</p>
+
+    <pre data-lang="typescript"><code><span class="kw">type</span> <span class="tp">Store</span>&lt;T&gt; = {
+  getState:  () => T
+  setState:  (updater: (prev: T) => T) => <span class="tp">void</span>
+  subscribe: (listener: Listener) => () => <span class="tp">void</span>
+}
+
+<span class="kw">function</span> <span class="fn">createStore</span>&lt;T&gt;(initial: T, onChange?): <span class="tp">Store</span>&lt;T&gt; {
+  <span class="kw">let</span> state = initial
+  <span class="kw">const</span> listeners = <span class="kw">new</span> <span class="tp">Set</span>&lt;Listener&gt;()
+  <span class="kw">return</span> {
+    getState: () => state,
+    setState: updater => {
+      <span class="kw">const</span> prev = state
+      <span class="kw">const</span> next = <span class="fn">updater</span>(prev)
+      <span class="kw">if</span> (Object.<span class="fn">is</span>(next, prev)) <span class="kw">return</span>   <span class="cm">// 身份短路!</span>
+      state = next
+      onChange?.({ newState: next, oldState: prev })
+      <span class="kw">for</span> (<span class="kw">const</span> l <span class="kw">of</span> listeners) <span class="fn">l</span>()
+    },
+    subscribe: listener => {
+      listeners.<span class="fn">add</span>(listener)
+      <span class="kw">return</span> () => listeners.<span class="fn">delete</span>(listener)
+    }
+  }
+}</code></pre>
+
+    <div class="card-grid">
+      <div class="card">
+        <h4>Identity 短路</h4>
+        <p><code>Object.is(next, prev)</code> 返回同一引用时不通知 listener。Map-based mutation 利用此特性返回 prev 不变来避免 re-render。</p>
+      </div>
+      <div class="card">
+        <h4>Side-Effect 通道</h4>
+        <p><code>onChange</code> 是单一的副作用通道：持久化到磁盘、通知 CCR bridge、清空 auth 缓存、重新应用环境变量。</p>
+      </div>
+      <div class="card">
+        <h4>onChangeAppState</h4>
+        <p>全局副作用处理器：permission mode 变化 → 同步到远程; model 变化 → 持久化到 settings; settings 变化 → 清空 aws/gcp 凭证缓存。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 2. AppState + React -->
+<section id="appstate">
+  <div class="container">
+    <div class="section-label">02 — AppState & React Integration</div>
+    <h2>AppState + useSyncExternalStore</h2>
+
+    <pre data-lang="typescript"><code><span class="cm">// React 直接绑定到 store，不需要 Redux Provider</span>
+<span class="kw">function</span> <span class="fn">useAppState</span>&lt;T&gt;(selector: (state: AppState) => T): T {
+  <span class="kw">const</span> store = <span class="fn">useAppStore</span>()
+  <span class="kw">const</span> get = () => <span class="fn">selector</span>(store.<span class="fn">getState</span>())
+  <span class="kw">return</span> <span class="fn">useSyncExternalStore</span>(store.subscribe, get, get)
+}
+
+<span class="cm">// setState 是稳定引用，不会触发 re-render</span>
+<span class="kw">function</span> <span class="fn">useSetAppState</span>() {
+  <span class="kw">return</span> <span class="fn">useAppStore</span>().setState
+}</code></pre>
+
+    <div class="card" style="margin-top:16px;border-left:2px solid var(--amber);">
+      <h4 style="color:var(--amber);">⚠ Selector 陷阱</h4>
+      <p style="font-size:13px;color:var(--text-dim);margin-top:6px;">
+        Selector 不能返回新对象 — <code>Object.is</code> 会把每次的新对象视为变化。文档明确警告: "Do NOT return new objects from the selector."
+      </p>
+    </div>
+
+    <details style="margin-top:16px;">
+      <summary>AppState 的关键切片 (450+ 行类型)</summary>
+      <div class="content">
+        <pre data-lang="typescript"><code><span class="kw">type</span> <span class="tp">AppState</span> = {
+  settings: <span class="tp">SettingsJson</span>
+  verbose: <span class="tp">boolean</span>
+  mainLoopModel: <span class="tp">ModelSetting</span>
+  tasks: { [taskId: <span class="tp">string</span>]: <span class="tp">TaskState</span> }    <span class="cm">// 排除 DeepImmutable</span>
+  mcp: { clients, tools, commands, resources }
+  plugins: { enabled, disabled, commands, errors }
+  sessionHooks: <span class="tp">Map</span>&lt;<span class="tp">string</span>, <span class="tp">SessionStore</span>&gt;  <span class="cm">// Map 而非 Record</span>
+  notifications: { current, queue }
+  speculation: <span class="tp">SpeculationState</span>
+  <span class="cm">// ... bridge, remote, swarms, ultraplan, etc.</span>
+}</code></pre>
+        <p style="font-size:13px;color:var(--text-dim);margin-top:8px;">
+          <code>sessionHooks</code> 用 Map 而非 Record — <code>.set()</code> 是 O(1) 且返回 prev 不变来避免高并发场景下触发 listener。
+        </p>
+      </div>
+    </details>
+  </div>
+</section>
+
+<!-- 3. Command System -->
+<section id="commands">
+  <div class="container">
+    <div class="section-label">03 — Command System</div>
+    <h2>三范式命令系统</h2>
+    <p>命令不是单一路径，三种执行范式覆盖不同场景。</p>
+
+    <div class="cmd-table">
+      <div class="cmd-row">
+        <div class="cmd-type prompt">PromptCommand</div>
+        <div class="cmd-detail">
+          <span class="badge teal">LLM 文本</span>
+          <span style="margin-left:6px;"><code>getPromptForCommand(args)</code> 返回 ContentBlock[] 发给模型。包含 skills、workflows、MCP 命令。<code>context: 'inline' | 'fork'</code> 决定是否在子 agent 中运行。</span>
+        </div>
+      </div>
+      <div class="cmd-row">
+        <div class="cmd-type local">LocalCommand</div>
+        <div class="cmd-detail">
+          <span class="badge blue">JS 直接执行</span>
+          <span style="margin-left:6px;"><code>load(): Call</code> 懒加载，<code>call(args, context): LocalCommandResult</code> 直接返回结果。如 <code>/config</code>, <code>/compact</code>, <code>/clear</code>。</span>
+        </div>
+      </div>
+      <div class="cmd-row">
+        <div class="cmd-type jsx">LocalJSXCommand</div>
+        <div class="cmd-detail">
+          <span class="badge violet">React UI</span>
+          <span style="margin-left:6px;"><code>load(): Call(onDone, context, args)</code> 渲染 Ink React UI。<code>onDone</code> 回调通知完成。如 <code>/config</code> 面板。</span>
+        </div>
+      </div>
+    </div>
+
+    <h5 style="font-family:var(--mono);font-size:10px;letter-spacing:0.1em;text-transform:uppercase;color:var(--text-dim);margin:24px 0 12px;">六源命令装配管线</h5>
+    <div class="arch-diagram">
+      <div class="arch-layer l1">
+        <span class="arch-label" style="color:var(--teal)">Bundled Skills</span>
+        <span style="color:var(--text-dim);">initBundledSkills() → 注册内置技能</span>
+      </div>
+      <div class="arch-layer l1">
+        <span class="arch-label" style="color:var(--teal)">Builtin Plugin Skills</span>
+        <span style="color:var(--text-dim);">编译期内置插件</span>
+      </div>
+      <div class="arch-layer l2">
+        <span class="arch-label" style="color:var(--blue)">Skill Directory</span>
+        <span style="color:var(--text-dim);">.claude/skills/ (project, user, managed, --add-dir)</span>
+      </div>
+      <div class="arch-layer l2">
+        <span class="arch-label" style="color:var(--blue)">Workflow Commands</span>
+        <span style="color:var(--text-dim);">feature('WORKFLOW_SCRIPTS') 门控</span>
+      </div>
+      <div class="arch-layer l3">
+        <span class="arch-label" style="color:var(--violet)">Plugin Commands</span>
+        <span style="color:var(--text-dim);">已安装的 marketplace 插件</span>
+      </div>
+      <div class="arch-layer l3">
+        <span class="arch-label" style="color:var(--violet)">Plugin Skills</span>
+        <span style="color:var(--text-dim);">插件的 SKILL.md 文件</span>
+      </div>
+      <div style="margin-top:8px;padding-top:8px;border-top:1px dashed #30425a;">
+        <div class="arch-layer l1" style="border-color:var(--green-dim);">
+          <span class="arch-label" style="color:var(--green)">COMMANDS()</span>
+          <span style="color:var(--text-dim);">→ uniqBy name → filter by availability → sort by name</span>
+        </div>
+      </div>
+    </div>
+
+    <p style="font-size:12px;color:var(--text-dim);margin-top:8px;">
+      <span class="badge teal">关键</span> <code>loadAllCommands</code> 是 <code>memoize()</code> 的（磁盘 I/O 贵），但 <code>getCommands()</code> 每轮新鲜调用 — auth 状态可能变化。
+    </p>
+  </div>
+</section>
+
+<!-- 4. Skills -->
+<section id="skills">
+  <div class="container">
+    <div class="section-label">04 — Skills System</div>
+    <h2>技能系统：YAML 驱动</h2>
+
+    <h5 style="font-family:var(--mono);font-size:10px;letter-spacing:0.1em;text-transform:uppercase;color:var(--text-dim);margin:0 0 16px;">SKILL.md 格式</h5>
+    <pre data-lang="markdown"><code><span class="cm">---</span>
+<span class="pr">description</span>: <span class="str">What this skill does</span>
+<span class="pr">allowed-tools</span>: <span class="str">Read, Write, Bash, Edit</span>
+<span class="pr">argument-hint</span>: <span class="str">&lt;optional-args&gt;</span>
+<span class="pr">paths</span>: <span class="str">src/**/*.ts</span>     <span class="cm"># 路径条件</span>
+<span class="pr">context</span>: <span class="str">fork</span>         <span class="cm"># 在子 agent 中运行</span>
+<span class="pr">effort</span>: <span class="str">high</span>
+<span class="cm">---</span>
+
+Skill content with ${argName} substitution
+and `!shell_command` execution</code></pre>
+
+    <div class="card-grid">
+      <div class="card">
+        <h4>动态技能发现</h4>
+        <p><code>discoverSkillDirsForPaths(filePaths)</code> 从文件路径向上遍历到 cwd，查找 <code>.claude/skills/</code> 目录。gitignore 目录跳过。</p>
+      </div>
+      <div class="card">
+        <h4>路径条件激活</h4>
+        <p>Skill 声明 <code>paths</code> 字段，使用 gitignore 风格的模式匹配文件路径。匹配成功后从 <code>conditionalSkills</code> → <code>dynamicSkills</code> 变为可用。</p>
+      </div>
+      <div class="card">
+        <h4>Bundled Skills</h4>
+        <p>随 CLI 分发，首次调用时将引用文件提取到非临时目录（<code>O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW</code>）。</p>
+      </div>
+      <div class="card">
+        <h4>PromptCommand 技能</h4>
+        <p>Skill 本质是 <code>type: 'prompt'</code> 的 Command — <code>getPromptForCommand()</code> 返回文本内容给模型。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 5. Hooks -->
+<section id="hooks">
+  <div class="container">
+    <div class="section-label">05 — Hooks System</div>
+    <h2>多层钩子系统</h2>
+
+    <table>
+      <thead>
+        <tr><th>层级</th><th>来源</th><th>用途</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Shell Hooks</strong></td>
+          <td><code>settings.json</code></td>
+          <td>用户配置的 shell/HTTP/prompt 子进程 (<code>PreToolUse</code>, <code>PostToolUse</code>, <code>SessionStart</code> 等)</td>
+        </tr>
+        <tr>
+          <td><strong>Session Hooks</strong></td>
+          <td><code>AppState.sessionHooks</code></td>
+          <td>会话级临时钩子，含 TypeScript 函数回调</td>
+        </tr>
+        <tr>
+          <td><strong>Post-Sampling Hooks</strong></td>
+          <td>内部注册</td>
+          <td>每次模型采样后执行，不影响主流程 (<code>sessionMemory</code>, <code>autoDream</code>)</td>
+        </tr>
+        <tr>
+          <td><strong>Frontmatter Hooks</strong></td>
+          <td>Skill/plugin 声明</td>
+          <td>SKILL.md 的 frontmatter 中声明的钩子</td>
+        </tr>
+        <tr>
+          <td><strong>Async Hooks</strong></td>
+          <td>用户配置</td>
+          <td>异步 hook，注册 + 轮询检查响应</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <details>
+      <summary>Hook 执行流</summary>
+      <div class="content">
+        <pre data-lang="typescript"><code><span class="cm">// Hook 输出是 JSON，用 Zod schema 验证</span>
+<span class="kw">type</span> <span class="tp">HookJSONOutput</span> = {
+  continue: <span class="tp">boolean</span>             <span class="cm">// true=允许, false=阻塞</span>
+  stopReason?: <span class="tp">string</span>           <span class="cm">// 为什么停止</span>
+  permissionDecision?: <span class="str">'allow'</span> | <span class="str">'deny'</span> | <span class="str">'ask'</span>
+  hookSpecificOutput?: ...     <span class="cm">// 事件专属输出</span>
+}
+
+<span class="cm">// 异步 hook: 注册 + 轮询</span>
+<span class="fn">registerPendingAsyncHook</span>(hookInfo)  <span class="cm">// 跟踪子进程 + 超时</span>
+<span class="fn">checkForAsyncHookResponses</span>()       <span class="cm">// 每轮轮询</span>
+<span class="fn">asyncRewake</span> hooks → enqueue task notification  <span class="cm">// 绕过注册</span></code></pre>
+      </div>
+    </details>
+
+    <details>
+      <summary>Pre-Compact Hooks</summary>
+      <div class="content">
+        <p style="font-size:13px;color:var(--text-dim);"><code>executePreCompactHooks</code> 并发运行 PreCompact 事件钩子，同时构建 cache-safe 参数。钩子的 <code>newCustomInstructions</code> 合并入 compact 指令。</p>
+      </div>
+    </details>
+  </div>
+</section>
+
+<!-- 6. Forked Agent -->
+<section id="forked">
+  <div class="container">
+    <div class="section-label">06 — Forked Agent Isolation</div>
+    <h2>Forked Agent：选择性隔离</h2>
+    <p>子 agent 默认全部隔离，显式共享。每个字段独立控制。</p>
+
+    <pre data-lang="typescript"><code><span class="kw">function</span> <span class="fn">createSubagentContext</span>(parent, overrides?): <span class="tp">ToolUseContext</span> {
+  <span class="kw">return</span> {
+    <span class="cm">// 隔离: 克隆或全新</span>
+    readFileState: <span class="fn">cloneFileStateCache</span>(parent.readFileState),
+    nestedMemoryAttachmentTriggers: <span class="kw">new</span> <span class="tp">Set</span>(),    <span class="cm">// FRESH</span>
+    discoveredSkillNames: <span class="kw">new</span> <span class="tp">Set</span>(),              <span class="cm">// FRESH</span>
+    contentReplacementState: <span class="fn">cloneContentReplacementState</span>(...), <span class="cm">// CLONED</span>
+
+    <span class="cm">// AppState: 默认是 NO-OP</span>
+    setAppState: () => {},                          <span class="cm">// NO-OP</span>
+    setAppStateForTasks: parent.setAppStateForTasks, <span class="cm">// ALWAYS 到根</span>
+
+    <span class="cm">// Abort: 子级随父级取消</span>
+    abortController: <span class="fn">createChildAbortController</span>(parent.abortController),
+
+    <span class="cm">// UI: undefined — 子 agent 不能控制父 UI</span>
+    addNotification: <span class="kw">undefined</span>,
+    setToolJSX: <span class="kw">undefined</span>,
+
+    <span class="cm">// 查询追踪: depth + 1</span>
+    queryTracking: {
+      chainId: <span class="fn">randomUUID</span>(),
+      depth: parent.queryTracking.depth + <span class="num">1</span>,
+    }
+  }
+}</code></pre>
+
+    <div class="flow">
+      <div class="flow-step">parent context</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step hl">clone state</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">fresh sets</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">no-op mutations</div>
+      <span class="flow-arrow">→</span>
+      <div class="flow-step">task state → root</div>
+    </div>
+
+    <div class="card" style="margin-top:16px;border-left:2px solid var(--teal);">
+      <h4 style="color:var(--teal);">关键：setAppState 是 NO-OP 但 setAppStateForTasks 不是</h4>
+      <p style="font-size:13px;color:var(--text-dim);margin-top:6px;">
+        子 agent 的 <code>setAppState</code> 默认是空函数，不能影响父级 UI。但 <code>setAppStateForTasks</code> 始终指向根 — 防止僵尸任务（PPID=1 问题），任务状态总是上报到根进程。
+      </p>
+    </div>
+  </div>
+</section>
+
+<!-- Patterns -->
+<section id="patterns-st">
+  <div class="container">
+    <div class="section-label">07 — Key Patterns</div>
+    <h2>最值得借鉴的 6 个模式</h2>
+
+    <div class="takeaways">
+      <div class="takeaway">
+        <div class="takeaway-num">1</div>
+        <div>
+          <h4>极简不可变 Store</h4>
+          <p>比 Redux/Zustand 更轻，只有 getState/setState/subscribe 三个方法。<code>Object.is</code> 身份短路避免不必要的 listener 唤醒。onChange 通道统一处理副作用。</p>
+        </div>
+      </div>
+      <div class="takeaway">
+        <div class="takeaway-num">2</div>
+        <div>
+          <h4>useSyncExternalStore 直连</h4>
+          <p>React 直接消费 Store 而不需要 Provider。Selector 级别订阅，只有当选中值身份变化时才 re-render。</p>
+        </div>
+      </div>
+      <div class="takeaway">
+        <div class="takeaway-num">3</div>
+        <div>
+          <h4>三范式命令</h4>
+          <p>Prompt (LLM 文本) / Local (JS 结果) / LocalJSX (React UI) 覆盖三种场景。六源装配管线，lazy-loading + memoize 保证启动性能。</p>
+        </div>
+      </div>
+      <div class="takeaway">
+        <div class="takeaway-num">4</div>
+        <div>
+          <h4>YAML 驱动技能</h4>
+          <p>SKILL.md 的 frontmatter 声明所有元数据 + markdown 内容作为 prompt。路径条件动态激活，参数替换，fork 执行。</p>
+        </div>
+      </div>
+      <div class="takeaway">
+        <div class="takeaway-num">5</div>
+        <div>
+          <h4>多层钩子</h4>
+          <p>Shell hooks (持久化) → Session hooks (临时) → Post-sampling hooks (内部) → Frontmatter hooks (声明式)。四层覆盖所有扩展场景。</p>
+        </div>
+      </div>
+      <div class="takeaway">
+        <div class="takeaway-num">6</div>
+        <div>
+          <h4>选择性隔离</h4>
+          <p>Forked agent 默认全部隔离，每个字段显式控制共享。<code>setAppState</code> 是 NO-OP 但 <code>setAppStateForTasks</code> 始终到根，防止僵尸任务。</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer style="padding:36px 0;text-align:center;">
+  <p style="font-family:var(--mono);font-size:10px;color:var(--text-dim);letter-spacing:0.08em;text-transform:uppercase;">
+    ◆ 源码: src/state/ · src/commands.ts · src/skills/ · src/utils/forkedAgent.ts ◆ 2026-03-31
+  </p>
+</footer>
+
+<script>
+  document.querySelectorAll('.nav-link').forEach(link => {
+    link.addEventListener('click', e => {
+      e.preventDefault();
+      const target = document.querySelector(link.getAttribute('href'));
+      if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  });
+  const sections = document.querySelectorAll('section[id]');
+  const navLinks = document.querySelectorAll('.nav-link');
+  const observer = new IntersectionObserver(entries => {
+    entries.forEach(entry => {
+      if (entry.isIntersecting) {
+        navLinks.forEach(link => {
+          link.style.color = entry.target.id === link.getAttribute('href').slice(1) ? 'var(--teal)' : '';
+        });
+      }
+    });
+  }, { rootMargin: '-20% 0px -70% 0px' });
+  sections.forEach(s => observer.observe(s));
+</script>
+</body>
+</html>

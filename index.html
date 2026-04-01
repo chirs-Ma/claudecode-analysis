@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Claude Code 架构分析报告 — 总览</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&family=Instrument+Sans:wght@400;500;600;700;800&family=EB+Garamond:ital,wght@0,400;0,600;1,400&display=swap');
+
+  :root {
+    --bg: #070a0e;
+    --bg-card: #0c1118;
+    --bg-elevated: #111924;
+    --border: #1a2535;
+    --text: #c8d6e5;
+    --text-dim: #5a6f80;
+    --text-bright: #e8f0f8;
+    --mono: 'JetBrains Mono', monospace;
+    --sans: 'Instrument Sans', system-ui, sans-serif;
+    --serif: 'EB Garamond', Georgia, serif;
+
+    --orange: #f97316;
+    --blue: #3b82f6;
+    --teal: #2dd4bf;
+    --rose: #e11d48;
+    --green: #34d399;
+    --amber: #fbbf24;
+    --violet: #a78bfa;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 15px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+  body.modal-open { overflow: hidden; }
+
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(var(--border) 1px, transparent 1px),
+      linear-gradient(90deg, var(--border) 1px, transparent 1px);
+    background-size: 80px 80px;
+    opacity: 0.2;
+    pointer-events: none;
+  }
+
+  .container {
+    position: relative;
+    z-index: 1;
+    max-width: 1060px;
+    margin: 0 auto;
+    padding: 0 28px;
+  }
+
+  /* ===== HEADER ===== */
+  header {
+    padding: 80px 0 60px;
+    text-align: center;
+    position: relative;
+  }
+  header::after {
+    content: '';
+    position: absolute;
+    bottom: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 120px;
+    height: 1px;
+    background: linear-gradient(to right, transparent, var(--teal), transparent);
+  }
+  .header-meta {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--text-dim);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    margin-bottom: 24px;
+  }
+  header h1 {
+    font-family: var(--serif);
+    font-size: clamp(2.8rem, 6vw, 4.2rem);
+    font-weight: 400;
+    color: var(--text-bright);
+    line-height: 1.1;
+    letter-spacing: -0.01em;
+  }
+  header h1 em {
+    font-style: italic;
+    color: var(--teal);
+  }
+  .header-sub {
+    margin-top: 16px;
+    color: var(--text-dim);
+    max-width: 500px;
+    margin-left: auto;
+    margin-right: auto;
+    font-size: 16px;
+  }
+
+  /* ===== STATS ===== */
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 1px;
+    margin: 60px 0;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--border);
+  }
+  .stat-item {
+    background: var(--bg-card);
+    padding: 32px 24px;
+    text-align: center;
+  }
+  .stat-num {
+    font-family: var(--serif);
+    font-size: 32px;
+    color: var(--teal);
+    font-style: italic;
+  }
+  .stat-label {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--text-dim);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    margin-top: 8px;
+  }
+
+  /* ===== PAGE CARDS ===== */
+  .pages-grid {
+    display: grid;
+    gap: 20px;
+    margin: 0 auto 80px;
+    max-width: 920px;
+  }
+  .page-card {
+    display: grid;
+    grid-template-columns: 8px 240px 1fr 120px;
+    gap: 0;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    color: inherit;
+    transition: all 0.3s ease;
+    position: relative;
+    cursor: pointer;
+  }
+  .page-card:hover {
+    border-color: var(--accent);
+    border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+    transform: translateY(-2px);
+    box-shadow: 0 8px 40px rgba(0,0,0,0.35);
+  }
+  .page-accent {
+    width: 8px;
+    background: var(--accent);
+  }
+  .page-num {
+    padding: 32px 28px;
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
+  .page-num span {
+    font-family: var(--serif);
+    font-size: 40px;
+    color: var(--accent);
+    font-style: italic;
+    opacity: 0.7;
+  }
+  .page-num small {
+    font-family: var(--mono);
+    font-size: 9px;
+    color: var(--text-dim);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    margin-top: 4px;
+  }
+  .page-info {
+    padding: 28px 32px;
+  }
+  .page-title {
+    font-family: var(--serif);
+    font-size: 1.4rem;
+    color: var(--text-bright);
+    margin-bottom: 8px;
+  }
+  .page-desc {
+    font-size: 13.5px;
+    color: var(--text-dim);
+    line-height: 1.6;
+  }
+  .page-patterns {
+    padding: 0 32px 28px;
+    grid-column: 2 / -1;
+  }
+  .pattern-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    list-style: none;
+  }
+  .pattern-list li {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-dim);
+    padding: 6px 14px;
+    background: var(--bg-elevated);
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .pattern-list li .num {
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .page-arrow {
+    position: absolute;
+    top: 28px;
+    right: 24px;
+    font-size: 18px;
+    color: var(--text-dim);
+    opacity: 0.3;
+    transition: all 0.3s ease;
+  }
+  .page-card:hover .page-arrow {
+    opacity: 1;
+    color: var(--accent);
+    transform: translateX(4px);
+  }
+
+  /* ===== PATTERNS SUMMARY ===== */
+  .all-patterns {
+    margin-bottom: 80px;
+  }
+  .all-patterns h2 {
+    font-family: var(--serif);
+    font-size: 1.8rem;
+    font-weight: 400;
+    color: var(--text-bright);
+    margin-bottom: 32px;
+    text-align: center;
+  }
+  .pattern-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+  }
+  .pattern-cell {
+    padding: 16px 20px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .pattern-cell .p-num {
+    font-family: var(--serif);
+    font-size: 20px;
+    font-style: italic;
+    color: var(--teal);
+    opacity: 0.6;
+    min-width: 28px;
+  }
+  .pattern-cell .p-name {
+    font-size: 12.5px;
+    color: var(--text);
+  }
+  .pattern-cell .p-page {
+    margin-left: auto;
+    font-family: var(--mono);
+    font-size: 9px;
+    white-space: nowrap;
+    padding: 2px 8px;
+    border-radius: 3px;
+    opacity: 0.7;
+  }
+
+  /* ===== RESPONSIVE ===== */
+  @media (max-width: 900px) {
+    .stats { grid-template-columns: repeat(2, 1fr); }
+    .pages-grid { max-width: 100%; }
+    .page-card {
+      grid-template-columns: 8px;
+      gap: 0;
+    }
+    .page-num, .page-arrow { display: none; }
+    .page-info { padding: 24px; }
+    .page-patterns { padding: 0 24px 24px; grid-column: 1 / -1; }
+  }
+  @media (max-width: 600px) {
+    .container { padding: 0 16px; }
+    header { padding: 48px 0 32px; }
+    header h1 { font-size: 2rem; }
+    .stat-item { padding: 20px 16px; }
+    .stat-num { font-size: 24px; }
+  }
+
+  /* ===== MODAL ===== */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    background: rgba(0,0,0,0.75);
+    -webkit-backdrop-filter: blur(20px);
+    backdrop-filter: blur(20px);
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.35s ease, visibility 0.35s ease;
+  }
+  .modal-backdrop.open {
+    opacity: 1;
+    visibility: visible;
+  }
+  .modal-wrap {
+    position: fixed;
+    inset: 0;
+    z-index: 1001;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    pointer-events: none;
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.35s ease, visibility 0.35s ease;
+  }
+  .modal-wrap.open {
+    pointer-events: auto;
+    opacity: 1;
+    visibility: visible;
+  }
+  .modal {
+    width: 100%;
+    height: 100%;
+    max-width: 1400px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    box-shadow: 0 32px 80px rgba(0,0,0,0.6);
+    transform: translateY(16px) scale(0.97);
+    transition: transform 0.45s cubic-bezier(0.16,1,0.3,1);
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .modal-wrap.open .modal {
+    transform: translateY(0) scale(1);
+  }
+
+  .modal-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 12px 20px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-elevated);
+    border-radius: 16px 16px 0 0;
+    flex-shrink: 0;
+  }
+  .modal-close-btn {
+    width: 32px;
+    height: 32px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg);
+    color: var(--text-dim);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    transition: all 0.2s ease;
+    flex-shrink: 0;
+    line-height: 1;
+  }
+  .modal-close-btn:hover {
+    border-color: var(--text-dim);
+    color: var(--text);
+  }
+  .modal-toolbar-title {
+    font-family: var(--serif);
+    font-size: 1.1rem;
+    color: var(--text-bright);
+    flex: 1;
+  }
+  .modal-toolbar-accent {
+    width: 20px;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--ma);
+    flex-shrink: 0;
+  }
+  .modal-toolbar-src {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--text-dim);
+    letter-spacing: 0.05em;
+    flex-shrink: 0;
+  }
+
+  .modal-frame {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .modal-frame.loading::after {
+    content: 'Loading…';
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--text-dim);
+  }
+  .modal-frame iframe {
+    width: 100%;
+    height: 100%;
+    border: none;
+    border-radius: 0 0 16px 16px;
+  }
+
+  @media (max-width: 900px) {
+    .modal-wrap { padding: 12px 8px; }
+    .modal { border-radius: 12px; }
+    .modal-toolbar { border-radius: 12px 12px 0 0; padding: 10px 14px; }
+    .modal-frame iframe { border-radius: 0 0 12px 12px; }
+    .modal-toolbar-title { font-size: 0.95rem; }
+  }
+
+  footer {
+    padding: 40px 0;
+    border-top: 1px solid var(--border);
+    text-align: center;
+  }
+  footer p {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--text-dim);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="container">
+    <div class="header-meta">Claude Code CLI · 源码架构分析 · 2026-03-31</div>
+    <h1>Agent 架构<em>深度分析</em></h1>
+    <p class="header-sub">从 Claude Code CLI 源码中提取的 18 个可借鉴设计模式，6 个专题页面。</p>
+  </div>
+</header>
+
+<!-- Stats -->
+<div class="container">
+  <div class="stats">
+    <div class="stat-item">
+      <div class="stat-num">18</div>
+      <div class="stat-label">设计模式</div>
+    </div>
+    <div class="stat-item">
+      <div class="stat-num">6</div>
+      <div class="stat-label">专题页面</div>
+    </div>
+    <div class="stat-item">
+      <div class="stat-num">7</div>
+      <div class="stat-label">文件数</div>
+    </div>
+    <div class="stat-item">
+      <div class="stat-num">500+</div>
+      <div class="stat-label">文件读取</div>
+    </div>
+  </div>
+</div>
+
+<!-- Page Cards -->
+<div class="container pages-grid">
+
+  <!-- Card 0 -->
+  <div class="page-card" style="--accent:#c084fc;"
+       data-num="0" data-part="Overview"
+       data-title="Claude Code 架构全景"
+       data-accent="#c084fc"
+       data-href="claude-code-architecture.html"
+       data-desc="3,252 个源文件的系统架构全景图。涵盖核心技术栈（TypeScript/TSX、Bun 运行时、自定义 Ink 终端渲染引擎、Commander.js、OpenTelemetry、GrowthBook），核心目录结构树，五个关键入口点分析。Agent 即工具的设计理念、6 种内置 Agent 类型对比、三种执行分支（团队衍生/远程隔离/标准子 Agent）、父子通信机制（prompt + task-notification XML）。Coordinator 编排模式、Agent Teams & Swarms 实验功能。四种记忆类型（user/feedback/project/reference）、三层写入机制、查询时 Sonnet 侧检索、会话记忆替代 compaction、Agent 专用记忆隔离、团队记忆路径安全校验。">
+    <div class="page-accent"></div>
+    <div class="page-num"><span>0</span><small>Overview</small></div>
+    <div class="page-info">
+      <div class="page-title">Claude Code 架构全景</div>
+      <div class="page-desc">3,252 个源文件的系统架构全景图 — 核心技术栈、Agent 即工具理念、6 种 Agent 类型、三种执行分支、Coordinator 编排、四种记忆类型与三层写入机制。</div>
+    </div>
+    <div class="page-arrow">→</div>
+    <div class="page-patterns">
+      <ul class="pattern-list">
+        <li style="font-style:italic;font-size:10px;">核心目录</li>
+        <li style="font-style:italic;font-size:10px;">Agent 即工具</li>
+        <li style="font-style:italic;font-size:10px;">6 种 Agent</li>
+        <li style="font-style:italic;font-size:10px;">Coordinator</li>
+        <li style="font-style:italic;font-size:10px;">4 种记忆</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- Card I -->
+  <div class="page-card" style="--accent:#34d399;"
+       data-num="I" data-part="Part 1"
+       data-title="Agent 任务框架"
+       data-accent="#34d399"
+       data-href="agent-task-framework.html"
+       data-desc="统一任务生命周期——从注册、状态更新、增量通知到终态驱逐。Flat Queue Drain Loop 实现 10x 内存节省的异步写入；Delta 增量消费避免全量传输；O_NOFOLLOW 沙箱安全防止 symlink 攻击；TOCTOU 安全检查确保并发安全。">
+    <div class="page-accent"></div>
+    <div class="page-num"><span>I</span><small>Part 1</small></div>
+    <div class="page-info">
+      <div class="page-title">Agent 任务框架</div>
+      <div class="page-desc">统一任务生命周期——从注册、状态更新、增量通知到终态驱逐。Flat Queue Drain Loop 实现 10x 内存节省的异步写入；Delta 增量消费避免全量传输；O_NOFOLLOW 沙箱安全防止 symlink 攻击。</div>
+    </div>
+    <div class="page-arrow">→</div>
+    <div class="page-patterns">
+      <ul class="pattern-list">
+        <li><span class="num" style="color:#34d399;">1</span> 统一生命周期</li>
+        <li><span class="num" style="color:#34d399;">2</span> 两级输出设计</li>
+        <li><span class="num" style="color:#34d399;">3</span> Flat Queue Drain</li>
+        <li><span class="num" style="color:#34d399;">4</span> Delta 增量通知</li>
+        <li><span class="num" style="color:#34d399;">5</span> TOCTOU 安全</li>
+        <li><span class="num" style="color:#34d399;">6</span> O_NOFOLLOW 安全</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- Card II -->
+  <div class="page-card" style="--accent:#60a5fa;"
+       data-num="II" data-part="Part 2"
+       data-title="上下文管理"
+       data-accent="#60a5fa"
+       data-href="context-management.html"
+       data-desc="四层架构从昂贵到廉价——每轮 Microcompact (0 API) → Session Memory 提取 → AutoCompact (1 API) → AutoDream (跨 session 合并)。SM-Compact 用已有记忆做素材，Token 预算双向控制 (min/max) 确保有足够空间继续工作。API Round 分组确保上下文压缩时的轮次一致性。">
+    <div class="page-accent"></div>
+    <div class="page-num"><span>II</span><small>Part 2</small></div>
+    <div class="page-info">
+      <div class="page-title">上下文管理</div>
+      <div class="page-desc">四层架构从昂贵到廉价——每轮 Microcompact (0 API) → Session Memory 提取 → AutoCompact (1 API) → AutoDream (跨 session 合并)。Token 预算双向控制，API Round 分组确保一致性。</div>
+    </div>
+    <div class="page-arrow">→</div>
+    <div class="page-patterns">
+      <ul class="pattern-list">
+        <li><span class="num" style="color:#60a5fa;">7</span> 多级触发</li>
+        <li><span class="num" style="color:#60a5fa;">8</span> Session Memory Compact</li>
+        <li><span class="num" style="color:#60a5fa;">9</span> API Round 分组</li>
+        <li><span class="num" style="color:#60a5fa;">10</span> 时间触发微紧凑</li>
+        <li><span class="num" style="color:#60a5fa;">11</span> API 不变式保护</li>
+        <li><span class="num" style="color:#60a5fa;">12</span> Post-Compact 清理</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- Card III -->
+  <div class="page-card" style="--accent:#f97316;"
+       data-num="III" data-part="Part 3"
+       data-title="Tool 系统 & 权限安全"
+       data-accent="#f97316"
+       data-href="tool-system-permissions.html"
+       data-desc="Tool 是泛型接口而非类，Zod v4 参数化；buildTool() 工厂统一导出。五级权限管道——config → hooks → 分类器 (2s speculative) → coordinator → 弹窗，每层短路。安全分类器 speculative 预判不阻塞主流程。DCE 多层门控实现一份代码多个发行版，按产品等级裁剪功能。">
+    <div class="page-accent"></div>
+    <div class="page-num"><span>III</span><small>Part 3</small></div>
+    <div class="page-info">
+      <div class="page-title">Tool 系统 & 权限安全</div>
+      <div class="page-desc">Tool 是泛型接口而非类，Zod v4 参数化；buildTool() 工厂统一导出。五级权限管道——config → hooks → 分类器 → coordinator → 弹窗，每层短路。DCE 多层门控实现一份代码多个发行版。</div>
+    </div>
+    <div class="page-arrow">→</div>
+    <div class="page-patterns">
+      <ul class="pattern-list">
+        <li><span class="num" style="color:#f97316;">13</span> 泛型 Tool 接口</li>
+        <li><span class="num" style="color:#f97316;">14</span> MCP 统一装配</li>
+        <li><span class="num" style="color:#f97316;">15</span> 五级权限管道</li>
+        <li><span class="num" style="color:#f97316;">16</span> DCE 多发行版</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- Card IV -->
+  <div class="page-card" style="--accent:#2dd4bf;"
+       data-num="IV" data-part="Part 4"
+       data-title="状态管理 · 命令 · 技能 · 钩子"
+       data-accent="#2dd4bf"
+       data-href="state-command-skills.html"
+       data-desc="极简 Store (30 行)，useSyncExternalStore 直连，selector 级细粒度订阅。三范式命令 (Prompt / Local / LocalJSX)，六源装配。YAML 驱动技能系统，路径条件动态激活。Forked Agent 选择性隔离——setAppState 是 NO-OP 但 setAppStateForTasks 到根。">
+    <div class="page-accent"></div>
+    <div class="page-num"><span>IV</span><small>Part 4</small></div>
+    <div class="page-info">
+      <div class="page-title">状态管理 · 命令 · 技能 · 钩子</div>
+      <div class="page-desc">极简 Store (30 行)，useSyncExternalStore 直连，selector 级细粒度订阅。三范式命令 (Prompt / Local / LocalJSX)，六源装配。YAML 驱动技能系统，路径条件动态激活。Forked Agent 选择性隔离。</div>
+    </div>
+    <div class="page-arrow">→</div>
+    <div class="page-patterns">
+      <ul class="pattern-list">
+        <li><span class="num" style="color:#2dd4bf;">17</span> 极简 Store</li>
+        <li><span class="num" style="color:#2dd4bf;">18</span> 三范式命令</li>
+        <li style="font-style:italic;font-size:10px;">技能系统</li>
+        <li style="font-style:italic;font-size:10px;">多层钩子</li>
+        <li style="font-style:italic;font-size:10px;">Forked Agent</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- Card V -->
+  <div class="page-card" style="--accent:#e11d48;"
+       data-num="V" data-part="Part 5"
+       data-title="Bridge 远程会话控制"
+       data-accent="#e11d48"
+       data-href="bridge-architecture.html"
+       data-desc="本地 CLI 通过 WebSocket 隧道连接 Web/Mobile 客户端。五级门控链 (编译门 → OAuth → Scope → Org UUID → GrowthBook)。三种 Bridge 模式 (Env v1 / Env-Less v2 / CCR Mirror)。五级控制请求 (initialize / interrupt / set_model / set_permission_mode / set_max_thinking)。BoundedUUIDSet 环形去重缓冲区，防止重复事件。">
+    <div class="page-accent"></div>
+    <div class="page-num"><span>V</span><small>Part 5</small></div>
+    <div class="page-info">
+      <div class="page-title">Bridge 远程会话控制</div>
+      <div class="page-desc">本地 CLI 通过 WebSocket 隧道连接 Web/Mobile 客户端。五级门控链、三种 Bridge 模式、五级控制请求。BoundedUUIDSet 环形去重缓冲区。</div>
+    </div>
+    <div class="page-arrow">→</div>
+    <div class="page-patterns">
+      <ul class="pattern-list">
+        <li style="font-style:italic;font-size:10px;">五级门控链</li>
+        <li style="font-style:italic;font-size:10px;">权限委托</li>
+        <li style="font-style:italic;font-size:10px;">Control Requests</li>
+        <li style="font-style:italic;font-size:10px;">BoundedUUIDSet</li>
+      </ul>
+    </div>
+  </div>
+
+</div>
+
+<!-- All Patterns Grid -->
+<div class="container all-patterns">
+  <h2>18 个完整模式</h2>
+  <div class="pattern-grid">
+    <div class="pattern-cell"><span class="p-num">1</span><span class="p-name">统一生命周期</span><span class="p-page" style="background:rgba(52,211,153,0.1);color:#34d399;">I</span></div>
+    <div class="pattern-cell"><span class="p-num">2</span><span class="p-name">两级输出设计</span><span class="p-page" style="background:rgba(52,211,153,0.1);color:#34d399;">I</span></div>
+    <div class="pattern-cell"><span class="p-num">3</span><span class="p-name">Flat Queue Drain</span><span class="p-page" style="background:rgba(52,211,153,0.1);color:#34d399;">I</span></div>
+    <div class="pattern-cell"><span class="p-num">4</span><span class="p-name">Delta 增量通知</span><span class="p-page" style="background:rgba(52,211,153,0.1);color:#34d399;">I</span></div>
+    <div class="pattern-cell"><span class="p-num">5</span><span class="p-name">TOCTOU 安全</span><span class="p-page" style="background:rgba(52,211,153,0.1);color:#34d399;">I</span></div>
+    <div class="pattern-cell"><span class="p-num">6</span><span class="p-name">O_NOFOLLOW 安全</span><span class="p-page" style="background:rgba(52,211,153,0.1);color:#34d399;">I</span></div>
+    <div class="pattern-cell"><span class="p-num">7</span><span class="p-name">多级触发</span><span class="p-page" style="background:rgba(96,165,250,0.1);color:#60a5fa;">II</span></div>
+    <div class="pattern-cell"><span class="p-num">8</span><span class="p-name">SM Compact</span><span class="p-page" style="background:rgba(96,165,250,0.1);color:#60a5fa;">II</span></div>
+    <div class="pattern-cell"><span class="p-num">9</span><span class="p-name">API Round 分组</span><span class="p-page" style="background:rgba(96,165,250,0.1);color:#60a5fa;">II</span></div>
+    <div class="pattern-cell"><span class="p-num">10</span><span class="p-name">时间触发微紧凑</span><span class="p-page" style="background:rgba(96,165,250,0.1);color:#60a5fa;">II</span></div>
+    <div class="pattern-cell"><span class="p-num">11</span><span class="p-name">API 不变式保护</span><span class="p-page" style="background:rgba(96,165,250,0.1);color:#60a5fa;">II</span></div>
+    <div class="pattern-cell"><span class="p-num">12</span><span class="p-name">Post-Compact 清理</span><span class="p-page" style="background:rgba(96,165,250,0.1);color:#60a5fa;">II</span></div>
+    <div class="pattern-cell"><span class="p-num">13</span><span class="p-name">泛型 Tool 接口</span><span class="p-page" style="background:rgba(249,115,22,0.1);color:#f97316;">III</span></div>
+    <div class="pattern-cell"><span class="p-num">14</span><span class="p-name">MCP 统一装配</span><span class="p-page" style="background:rgba(249,115,22,0.1);color:#f97316;">III</span></div>
+    <div class="pattern-cell"><span class="p-num">15</span><span class="p-name">五级权限管道</span><span class="p-page" style="background:rgba(249,115,22,0.1);color:#f97316;">III</span></div>
+    <div class="pattern-cell"><span class="p-num">16</span><span class="p-name">DCE 多发行版</span><span class="p-page" style="background:rgba(249,115,22,0.1);color:#f97316;">III</span></div>
+    <div class="pattern-cell"><span class="p-num">17</span><span class="p-name">极简 Store</span><span class="p-page" style="background:rgba(45,212,191,0.1);color:#2dd4bf;">IV</span></div>
+    <div class="pattern-cell"><span class="p-num">18</span><span class="p-name">三范式命令</span><span class="p-page" style="background:rgba(45,212,191,0.1);color:#2dd4bf;">IV</span></div>
+  </div>
+</div>
+
+<footer>
+  <p style="font-family:var(--mono);font-size:10px;color:var(--text-dim);letter-spacing:0.08em;text-transform:uppercase;">
+    ◆ Claude Code CLI 源码分析 · 2026-03-31 ◆
+  </p>
+</footer>
+
+<!-- ===== MODAL ===== -->
+<div class="modal-backdrop" id="mb"></div>
+<div class="modal-wrap" id="mw">
+  <div class="modal" id="md">
+    <div class="modal-toolbar">
+      <button class="modal-close-btn" id="mc" aria-label="关闭">✕</button>
+      <div class="modal-toolbar-accent" id="mta2"></div>
+      <span class="modal-toolbar-title" id="mtt"></span>
+      <span class="modal-toolbar-src" id="mts"></span>
+    </div>
+    <div class="modal-frame" id="mf">
+      <iframe id="mi" sandbox="allow-scripts allow-same-origin" loading="lazy"></iframe>
+    </div>
+  </div>
+</div>
+
+<script>
+(function() {
+  var mb = document.getElementById('mb');
+  var mw = document.getElementById('mw');
+  var md = document.getElementById('md');
+  var mt = document.getElementById('mtt');
+  var mt2 = document.getElementById('mta2');
+  var mts = document.getElementById('mts');
+  var mi = document.getElementById('mi');
+  var mf = document.getElementById('mf');
+  var currentHref = '';
+
+  function openModal(el) {
+    var accent = el.dataset.accent;
+    var title = el.dataset.title;
+    var href = el.dataset.href;
+    currentHref = href;
+
+    md.style.setProperty('--ma', accent);
+    mt2.style.background = accent;
+    mt.textContent = title;
+    mts.textContent = href;
+
+    mf.classList.add('loading');
+    mi.src = href;
+    mi.onload = function() {
+      mf.classList.remove('loading');
+    };
+
+    document.body.classList.add('modal-open');
+    mb.classList.add('open');
+    mw.classList.add('open');
+  }
+
+  function closeModal() {
+    document.body.classList.remove('modal-open');
+    mb.classList.remove('open');
+    mw.classList.remove('open');
+    mi.src = 'about:blank';
+    currentHref = '';
+  }
+
+  document.querySelectorAll('.page-card').forEach(function(card) {
+    card.addEventListener('click', function() {
+      openModal(this);
+    });
+  });
+
+  document.getElementById('mc').addEventListener('click', closeModal);
+  mb.addEventListener('click', closeModal);
+  document.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape') closeModal();
+  });
+})();
+</script>
+
+</body>
+</html>
